@@ -1,23 +1,14 @@
-*.iml
-.gradle
-/local.properties
-/.idea/caches
-/.idea/libraries
-/.idea/modules.xml
-/.idea/workspace.xml
-/.idea/navEditor.xml
-/.idea/assetWizardSettings.xml
-.DS_Store
-/build
-/captures
-.externalNativeBuild
-.cxx
-local.properties
+﻿# 本地凭据（PAT），绝不入库
+.token
 
-# build output / caches
-build/
-app/build/
-.kotlin/
+# 系统 / 编辑器
+.DS_Store
 .idea/
-captures/
+*.iml
 *.hprof
+
+# 构建产物与缓存（安卓工程自己的规则见 Android/.gitignore）
+.gradle/
+build/
+.kotlin/
+local.properties

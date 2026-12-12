@@ -1,0 +1,12 @@
+﻿# Android 工程（AGP / Gradle）
+*.iml
+.gradle/
+build/
+app/build/
+.kotlin/
+.idea/
+captures/
+.cxx
+.externalNativeBuild/
+local.properties
+*.hprof

@@ -88,9 +88,18 @@
 - 需要 Android 8.0 及以上；
 - 首次安装要允许「安装未知来源应用」。
 
+## 仓库结构
+
+```
+Android/        安卓客户端（Kotlin + Jetpack Compose）
+docs/           截图等文档资源
+README.md · LICENSE · NOTICE.md
+```
+
 ## 自己构建
 
 ```bash
+cd Android
 ./gradlew :app:assembleDebug        # → app/build/outputs/apk/debug/app-debug.apk
 ./gradlew :app:testDebugUnitTest    # 192 个单元测试
 ```
@@ -98,7 +107,7 @@
 需要 Android SDK 和 JDK；本项目验证过的组合是 Gradle 9.6、AGP 9.5、Kotlin 2.2、compileSdk 37、JDK 25。
 拉依赖需要代理时，`GRADLE_OPTS` 里带上 `-Dhttps.proxyHost` / `-Dhttps.proxyPort` 即可。
 
-启动图标的源图在 `icon-src/`（`icon-star-1024.png` 原色、`icon-classic-1024.png` 单色），构建时自动生成各密度图标；
+启动图标的源图在 `Android/icon-src/`（`icon-star-1024.png` 原色、`icon-classic-1024.png` 单色），构建时自动生成各密度图标；
 想换成自己的，跑一次 `python icon-src/make_icons.py 你的图.jpg`，会输出两张 1024 源图和一张圆形遮罩预览。
 
 ## 参与
