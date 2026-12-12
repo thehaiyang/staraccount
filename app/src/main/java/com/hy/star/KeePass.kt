@@ -1,15 +1,11 @@
 package com.hy.star
 
 // 导入 KeePass 2 的 KDBX4 数据库，只取每条记录的 otp 字段（一段 otpauth:// 链接）。
-// 结构、顺序、参数全部对齐 Stratum（GPL-3.0）的
-// Stratum.Core/src/Converter/KeePassBackupConverter.cs：
+// 结构、顺序、参数全部对齐 Stratum.Core/src/Converter/KeePassBackupConverter.cs：
 //   header TLV → VariantDictionary（KDF 参数）→ 复合密钥 → 头部完整性 + 真实性校验
 //   → 1 MB 分块 HMAC 流解密（外层 AES-256-CBC / ChaCha20 / Twofish-CBC）→ gzip
-//   → inner header（内层随机流 ID + 密钥）→ XML
-//   → 按文档顺序解密所有 Protected 字段（流密码，顺序不能跳）→ 收集 Key=otp 的条目
-// KDF 支持 AES-KDF / Argon2d / Argon2id；内层随机流支持 Salsa20 / ChaCha20。
-// 与 Stratum 一致，只支持 KDBX4（KDBX3 会明确报错）。
-// 加密原语全用 BouncyCastle（已在依赖里），不额外引入第三方库。
+//   → inner header（内层随机流 ID + 密钥）→ XML → 按文档顺序解密 Protected 字段 → 收集 Key=otp
+// KDF：AES-KDF / Argon2d / Argon2id；内层随机流：Salsa20 / ChaCha20；只支持 KDBX4（KDBX3 明确报错）。
 
 import org.bouncycastle.crypto.BufferedBlockCipher
 import org.bouncycastle.crypto.StreamCipher
@@ -57,7 +53,6 @@ object KeePass {
   private const val KEY_LENGTH = 32
   private const val HASH_LENGTH = 32
 
-  /** 只看前 8 字节判断是不是 KDBX（v3 / v4 都算，交给 read 决定支不支持） */
   fun looksLikeKdbx(data: ByteArray): Boolean {
     if (data.size < 12) return false
     if (u32(data, 0) != SIG1) return false
@@ -65,7 +60,6 @@ object KeePass {
     return second == SIG2_KDBX4 || second == SIG2_KDBX3
   }
 
-  /** 解密并返回条目；密码不对抛 [IllegalArgumentException]（消息里带「密码」） */
   fun read(data: ByteArray, password: String): List<OtpAccount> {
     if (password.isEmpty()) throw IllegalArgumentException(NEED_PW)
 
@@ -396,8 +390,8 @@ object KeePass {
   }
 
   /**
-   * 遍历 XML 里所有 Value，先按文档顺序把 Protected 字段解密掉（流密码，跳过一个就全错位），
-   * 再挑出 Entry/String/Key=otp 的值；历史记录与回收站里的条目跳过。
+   * 先按文档顺序解密所有 Protected 字段（流密码，跳过一个就全错位），再挑出 Entry/String/Key=otp 的值；
+   * 历史记录与回收站里的条目跳过。
    */
   private fun collectOtp(doc: Document, inner: Inner): List<String> {
     val decrypt = innerDecrypt(inner.streamId, inner.key)

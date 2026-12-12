@@ -46,27 +46,17 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogWindowProvider
 
-// Liquid Glass for the tab bar, the sheets and the alert dialogs.
-//
-//  - Android 13+ (API 33): the content behind is blurred, saturated, then run through an AGSL lens shader
-//    that bends it inward near the edge (with a little colour split) and lights the rim, like iOS 26.
-//  - Android 12 (API 31-32): the same blur + saturation, no lens.
-//  - Older: the surfaces keep their previous translucent / solid look.
-//
-// How the backdrop works: the content behind (pages, or the whole shell for sheets) is recorded into a
-// GraphicsLayer that is drawn as usual; the glass draws that same layer again, mapped into its own
-// coordinates, into a second layer carrying the RenderEffect. Both are RenderNodes, so scrolling content
-// behind the glass updates it without recomposition, and the blurred result is cached by the renderer.
+// Liquid Glass for the tab bar, sheets and dialogs. 13+: blur + saturation + an AGSL lens shader (bends the backdrop inward at the
+// edge, colour split, lit rim); 12: blur + saturation, no lens; older: the previous look. The backdrop is recorded into a GraphicsLayer
+// and drawn again into a second layer carrying the RenderEffect — RenderNodes, so it follows scrolling without recomposition.
 
 object Glass {
-  /** Real backdrop blur (RenderEffect). */
   val blur: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-  /** AGSL lens edge (RuntimeShader). */
   val lens: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !lensBroken
   @Volatile internal var lensBroken = false
 }
 
-/** Something glass can sit on: content recorded into a layer once per draw. */
+/** Something glass can sit on: content recorded into a GraphicsLayer once per draw. */
 @Stable
 class Backdrop internal constructor(internal val layer: GraphicsLayer) {
   internal var coords: LayoutCoordinates? = null
@@ -75,7 +65,6 @@ class Backdrop internal constructor(internal val layer: GraphicsLayer) {
 @Composable
 fun rememberBackdrop(): Backdrop { val l = rememberGraphicsLayer(); return remember(l) { Backdrop(l) } }
 
-/** Records this content as a [Backdrop] (and still draws it normally). */
 fun Modifier.backdropSource(b: Backdrop): Modifier = this
   .onPlaced { b.coords = it }
   .drawWithContent { b.layer.record { this@drawWithContent.drawContent() }; drawLayer(b.layer) }
@@ -98,7 +87,6 @@ fun sheetGlass(dark: Boolean) = GlassStyle(
   blur = 34.dp, tint = if (dark) Color(0xD90B0B0D) else Color(0xD6F2F2F7),
   edge = 22.dp, refraction = 14.dp, aberration = 0.08f, highlight = if (dark) 0.16f else 0.35f)
 
-/** The rim: a bright top-left edge fading out, then a fainter bottom-right one (light from above). */
 fun glassRim(dark: Boolean, size: Size): Brush = Brush.linearGradient(
   0f to Color.White.copy(alpha = if (dark) 0.42f else 0.95f),
   0.35f to Color.White.copy(alpha = if (dark) 0.06f else 0.25f),
@@ -107,19 +95,15 @@ fun glassRim(dark: Boolean, size: Size): Brush = Brush.linearGradient(
   start = Offset.Zero, end = Offset(size.width.coerceAtLeast(1f), size.height.coerceAtLeast(1f)),
 )
 
-/**
- * The glass itself, as a background filling [modifier]'s bounds and clipped to [shape].
- * [sources] are drawn in order as what is behind it; [over] draws on top of them before the blur
- * (e.g. a sheet's own dimming scrim). [track] reads whatever state moves the glass relative to its
- * sources, so it redraws while that animates.
- */
+/** The glass itself, as a background filling [modifier]'s bounds and clipped to [shape]. [sources] are drawn in order as what is
+ *  behind it; [over] draws on top of them before the blur (e.g. a sheet's dimming scrim); [track] reads whatever state moves the
+ *  glass relative to its sources, so it redraws while that animates. */
 @Composable
 fun GlassBackdrop(
   sources: List<Backdrop>, shape: Shape, style: GlassStyle, modifier: Modifier = Modifier,
   over: (DrawScope.() -> Unit)? = null, track: () -> Unit = {},
-  /** 1 = draw the tint opaque and skip the live blur; between 0 and 1 the opaque tint fades over the glass.
-   *  A sheet uses it while it slides: re-blurring a full-screen backdrop on every frame of the slide is
-   *  what made sheets stutter on the way up. */
+  /** 1 = the tint drawn opaque, no live blur; between 0 and 1 it fades over the glass. A sheet uses it while it slides:
+   *  re-blurring a full-screen backdrop every frame is what made sheets stutter on the way up. */
   solid: () -> Float = { 0f },
 ) {
   val glassLayer = rememberGraphicsLayer()
@@ -167,7 +151,6 @@ private fun corners(shape: Shape, size: Size, ld: LayoutDirection, d: Density): 
   val s = shape as? CornerBasedShape ?: return floatArrayOf(0f, 0f, 0f, 0f)
   val ts = s.topStart.toPx(size, d); val te = s.topEnd.toPx(size, d)
   val be = s.bottomEnd.toPx(size, d); val bs = s.bottomStart.toPx(size, d)
-  // tl, tr, br, bl
   return if (ld == LayoutDirection.Ltr) floatArrayOf(ts, te, be, bs) else floatArrayOf(te, ts, bs, be)
 }
 
@@ -197,15 +180,14 @@ private fun lensEffect(style: GlassStyle, radii: FloatArray, size: Size, d: Dens
   sh.setFloatUniform("uPx", d.density)
   android.graphics.RenderEffect.createRuntimeShaderEffect(sh, "content")
 } catch (t: Throwable) {
-  // a GPU / driver that rejects the shader just gets the plain frosted glass
+  // a GPU / driver that rejects the shader gets the plain frosted glass
   android.util.Log.w("AtlasGlass", "lens shader unavailable", t)
   Glass.lensBroken = true
   null
 }
 
-// Rounded-rect SDF lens: inside a band along the rim the sample point is pulled inward along the
-// normal (stronger towards the rim), with red/blue pulled slightly differently, and the rim is lit
-// from the top-left and (more faintly) the opposite side.
+// Rounded-rect SDF lens: inside a band along the rim the sample point is pulled inward along the normal (stronger towards the rim),
+// red/blue slightly differently, and the rim is lit from the top-left and (more faintly) the opposite side.
 private const val LENS_AGSL = """
 uniform shader content;
 uniform float2 uSize;
@@ -252,11 +234,8 @@ half4 main(float2 c) {
 }
 """
 
-/**
- * Material AlertDialog with a glass panel: on Android 12+ the screen behind the dialog window is
- * blurred (cross-window blur, when the device / battery saver allows it) and the panel turns
- * translucent with a lit rim; otherwise it is the usual solid dialog.
- */
+/** Material AlertDialog with a glass panel: on Android 12+ the screen behind the dialog window is blurred (cross-window blur,
+ *  when the device / battery saver allows it) and the panel turns translucent with a lit rim; otherwise the usual solid dialog. */
 @Composable
 fun GlassAlertDialog(
   onDismissRequest: () -> Unit,

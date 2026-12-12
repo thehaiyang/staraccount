@@ -1,7 +1,6 @@
 package com.hy.star
 
-// 导入 Stratum（Stratum-Auth / Authenticator Pro）导出的加密备份。
-// 格式对齐 Stratum.Core/Backup/Encryption：
+// 导入 Stratum（Stratum-Auth / Authenticator Pro）导出的加密备份，格式对齐 Stratum.Core/Backup：
 //   StrongBackupEncryption： "AUTHENTICATORPRO" + salt(16) + iv(12) + AES-256-GCM(明文||tag)，
 //                            key = Argon2id(pwd, salt, 3 轮, 64 MiB, 并行 4, 32 字节)
 //   LegacyBackupEncryption： "AuthenticatorPro" + salt(20) + iv(16) + AES-256-CBC/PKCS7，
@@ -31,14 +30,12 @@ object StratumBackup {
 
   private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
-  /** 只看文件头就知道是不是 Stratum 的备份（不解密） */
   fun looksLikeStratum(data: ByteArray): Boolean {
     if (data.size < 40) return false
     val head = String(data, 0, 16, Charsets.ISO_8859_1)
     return head == STRONG || head == LEGACY
   }
 
-  /** 解密并映射成星图的验证码列表；密码不对抛 [IllegalArgumentException] */
   fun read(data: ByteArray, password: String): List<OtpAccount> {
     if (password.isEmpty()) throw IllegalArgumentException("请输入备份密码")
     val head = String(data, 0, minOf(16, data.size), Charsets.ISO_8859_1)

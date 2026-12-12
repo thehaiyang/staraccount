@@ -49,7 +49,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.time.LocalDate
 
-// 2.5 分享我的星图: a card image of which apps the user has, grouped by identity. By default no email,
+// 分享我的星图: a card image of which apps the user has, grouped by identity. By default no email,
 // number, QQ or 微信号 appears on it at all; the user picks which identities go in.
 
 @Composable
@@ -113,7 +113,6 @@ fun ShareSheet() {
   }
 }
 
-/** The image itself: fixed width, drawn with plain fills (no blur / shadow) so it records cleanly. */
 @Composable
 fun ShareCard(ids: List<Identity>, hideValues: Boolean) {
   val dark = pal.dark

@@ -49,8 +49,7 @@ import androidx.compose.ui.zIndex
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
-/** 分类管理: add, rename, delete, long-press to reorder. Every change is saved right away (with 撤销);
- *  其他 is always last and can't be renamed or deleted. back = null: opened as its own sheet (编辑分类…). */
+/** 分类管理: add, rename, delete, long-press to reorder, saved right away (with 撤销); 其他 is always last and can't be renamed or deleted. back = null: opened as its own sheet. */
 @Composable
 fun CategoriesPage(back: (() -> Unit)?) {
   var adding by remember { mutableStateOf(false) }
@@ -82,7 +81,6 @@ fun CategoriesPage(back: (() -> Unit)?) {
   }
 }
 
-/** add / rename: a refused name stays in the dialog with the reason under it */
 @Composable
 fun CategoryNameDialog(title: String, hint: String, initial: String, action: String, onDismiss: () -> Unit, submit: (String) -> String?) {
   var text by remember { mutableStateOf(initial) }
@@ -107,9 +105,7 @@ private fun CategoryList(list: List<String>, counts: Map<String, Int>, rename: (
   val scope = rememberCoroutineScope()
   val rowH = 52.dp
   val slot = with(LocalDensity.current) { rowH.toPx() }
-  // Local order; rows never move in the layout while a finger is down. Neighbours slide out of the
-  // way with a translation, the lifted row follows the finger, and the new order is committed once,
-  // after the lifted row has settled into its slot.
+  // local order: rows never move while a finger is down — neighbours slide aside, the lifted row follows the finger, and the new order is committed once it settles
   var order by remember { mutableStateOf(list) }
   var dragId by remember { mutableStateOf<String?>(null) }
   var settling by remember { mutableStateOf(false) }

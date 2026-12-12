@@ -1,17 +1,10 @@
 package com.hy.star
 
 // 验证码同步：和密码（PwSync）同一条通道、同一个等级 —— 自己的加密文件、自己的合并、网页版看不见。
-//   WebDAV: <server>/AccountAtlas/atlas.otp.enc.json
-//   Gist:   第二个私有 gist，只放 atlas.otp.enc.json（网页版只找 atlas.enc.json，永远不会读到或覆盖它）
-// 信封与数据文件相同（{"v":1,"salt","iv","ct","at"}，AES-GCM + 同步密码派生），所以只有同步密码能解开。
-// 明文格式（与 iOS 端保持一致）：
-//   {"v":1,"otp":[<OtpAccount>…],"del":{"<id>":<ms>}}
-// 合并语义与 Merge.merge 的 otp 部分完全一致：按 id 取 updatedAt 新的、墓碑时间 >= updatedAt 就删、按 order 稳定排序。
-// 墓碑归属是明确的：AtlasData.otpDeleted 专门记验证码的删除——Store.save 写墓碑的那一刻就知道这个 id 属于验证码，
-// 不需要「这个同步空间出现过哪些 id」那种事后猜测。旧版混在 AtlasData.deleted 里的验证码墓碑，
-// 由 Sync.syncOtp 只在「云端或本地还留着这一条」时认领一次，随即写进本文件的 del，之后两边就都清楚了。
-// 为什么单独一个文件：atlas.enc.json 是 web / iOS 都会重写的公共格式，它们不认识 otp 字段，
-// 一写就把验证码整段丢掉（见交接文档 §7-4）。和密码一样分出去，就互不干扰了。
+//   WebDAV: <server>/AccountAtlas/atlas.otp.enc.json；Gist: 第二个私有 gist，只放 atlas.otp.enc.json
+// 信封与数据文件相同（{"v":1,"salt","iv","ct","at"}，AES-GCM + 同步密码派生）。明文（与 iOS 端一致）：
+//   {"v":1,"otp":[<OtpAccount>…],"del":{"<id>":<ms>}}；按 id 取 updatedAt 新的，墓碑时间 >= updatedAt 就删
+// 单独一个文件的原因：atlas.enc.json 是 web / iOS 都会重写的公共格式，它们不认识 otp 字段，一写就把整段丢掉。
 
 import android.content.Context
 import android.content.SharedPreferences
@@ -38,7 +31,7 @@ object OtpSync {
 
   fun decode(text: String): OtpCloud = JSON.decodeFromString(OtpCloud.serializer(), text)
 
-  /** 与 Merge.merge 的 otp 分支同一套规则（PwMerge 之于密码，这个之于验证码） */
+  /** 与 Merge.merge 的 otp 分支同一套规则（PwMerge 之于密码，这个之于验证码）；旧的墓碑 90 天后丢掉 */
   fun merge(
     local: List<OtpAccount>,
     localDel: Map<String, Double>,

@@ -13,10 +13,9 @@ import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
 /**
- * Same encrypted envelope as the web app (app.js) and iOS (Sync.swift):
- *   key  = PBKDF2-HMAC-SHA256(UTF-8 password, salt[16], 310000 iterations, 32 bytes)
- *   file = {"v":1,"salt":b64(salt),"iv":b64(iv[12]),"ct":b64(ciphertext || tag[16]),"at":ms}
- * Base64 is standard with padding (btoa / base64EncodedString). Plaintext is the AtlasData JSON.
+ * Same envelope as the web app (app.js) and iOS (Sync.swift): key = PBKDF2-HMAC-SHA256(UTF-8 password,
+ * salt[16], 310000 iterations, 32 bytes); file = {"v":1,"salt":b64,"iv":b64(iv[12]),"ct":b64(ciphertext || tag[16]),"at":ms},
+ * base64 with padding (btoa / base64EncodedString). Plaintext is the AtlasData JSON.
  */
 object AtlasCrypto {
   const val ITERATIONS = 310_000
@@ -36,7 +35,6 @@ object AtlasCrypto {
     val k = pass.toByteArray(Charsets.UTF_8)
     mac.init(SecretKeySpec(if (k.isEmpty()) ByteArray(1) else k, "HmacSHA256"))
     val out = ByteArray(32)
-    // one block is enough for 32 bytes with SHA-256
     mac.update(salt); mac.update(byteArrayOf(0, 0, 0, 1))
     var u = mac.doFinal()
     val t = u.copyOf()
@@ -73,8 +71,7 @@ object AtlasCrypto {
     return c.doFinal(ct)
   }
 
-  /** Card pictures on WebDAV (pics/<id>.bin): raw nonce(12) || ciphertext || tag(16), same key as the data file.
-   *  Binary, not the JSON envelope: a picture is ~100 KB and base64 would add a third. */
+  /** Card pictures on WebDAV (pics/<id>.bin): raw nonce(12) || ciphertext || tag(16), same key as the data file */
   fun sealBytes(plain: ByteArray, key: ByteArray): ByteArray {
     val iv = randomBytes(12)
     val c = Cipher.getInstance("AES/GCM/NoPadding")
@@ -94,10 +91,9 @@ object AtlasCrypto {
 }
 
 /**
- * 2.6 password-protected backups. Same file as the web app (app.js BackupCrypto) and iOS (BackupCrypto.swift):
+ * Password-protected backups, same file as the web app (app.js BackupCrypto) and iOS (BackupCrypto.swift):
  *   {"atlasEncrypted":1,"app":"atlas","kdf":"PBKDF2-SHA256","iter":210000,"salt":b64(16),"iv":b64(12),"ct":b64(ciphertext || tag[16])}
- *   key = PBKDF2-HMAC-SHA256(UTF-8 password, salt, iter, 32 bytes) (AtlasCrypto.derive, byte-exact with
- *   WebCrypto / CommonCrypto), AES-256-GCM. The plaintext is exactly the plain backup file (UTF-8).
+ *   key = PBKDF2-HMAC-SHA256(UTF-8 password, salt, iter, 32 bytes), AES-256-GCM; the plaintext is the plain backup file.
  */
 object BackupCrypto {
   const val ITERATIONS = 210_000

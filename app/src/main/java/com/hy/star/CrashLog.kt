@@ -20,10 +20,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.io.File
 
-/**
- * Keeps the stack trace of the last crash on this device (no network, nothing sent anywhere) and offers it
- * once on the next launch, so a tester without adb can copy it and send it over.
- */
+/** Keeps the stack trace of the last crash on this device (no network, nothing sent anywhere) and offers it once on the next launch, so a tester without adb can copy it. */
 object CrashLog {
   private var file: File? = null
   var last by mutableStateOf<String?>(null)

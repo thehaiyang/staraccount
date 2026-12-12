@@ -141,10 +141,10 @@ fun SettingsMain(go: (String) -> Unit) {
   var iconMenu by remember { mutableStateOf(false) }
   var appIcon by remember { mutableStateOf(AppIcon.current(ctx)) }
   val act = ctx.fragmentActivity()
-  // 2.6: what 导出 writes (encrypted or plain) is made first, then the file picker saves exactly that
+  // the export text is built first, then the file picker writes exactly that
   var pendingExport by remember { mutableStateOf<String?>(null) }
   var askExport by remember { mutableStateOf(false) }
-  // 2.11: how many passwords the last export could not read (the user cancelled a check), reported after writing
+  // passwords the last export could not read (cancelled checks), reported after writing
   var exportSkipped by remember { mutableStateOf(0) }
   val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
     val text = pendingExport; pendingExport = null
@@ -155,11 +155,9 @@ fun SettingsMain(go: (String) -> Unit) {
   var pendingImport by remember { mutableStateOf<String?>(null) }
   var encImport by remember { mutableStateOf<String?>(null) }
   var relockMenu by remember { mutableStateOf(false) }
-  // a plain backup (as read from the file, or just decrypted) goes down the existing import path
   val importPlain: (String) -> Unit = { text ->
     when {
       Store.readBackup(text) == null -> Store.show("这不是星流账号的备份文件")
-      // replacing what is there is asked first; the old data is kept as a restore point either way
       Store.data.identities.isNotEmpty() || Store.data.accounts.isNotEmpty() -> pendingImport = text
       Store.importBackup(text) -> Store.popAll()
     }
@@ -183,7 +181,7 @@ fun SettingsMain(go: (String) -> Unit) {
         SettingRow(Icons.Outlined.Cloud, "加密同步", trailing = { T(syncStatus(), 14f, color = pal.secondary) }, chevron = true) { go("sync") }
       }
       FormGroup {
-        // 2.6: with the 应用锁 on, showing every value (turning this off) asks for authentication first
+        // with the 应用锁 on, showing every value asks for authentication first
         val setMask: (Boolean) -> Unit = { v -> if (v) Store.putMask(true) else AppLock.reveal(act) { Store.putMask(false) } }
         SettingRow(Icons.Outlined.VisibilityOff, "默认隐藏账号", trailing = {
           Switch(Store.maskValues, { setMask(it) }, colors = SwitchDefaults.colors(checkedTrackColor = hex("#34c759"), checkedThumbColor = Color.White, checkedBorderColor = Color.Transparent))
@@ -202,7 +200,7 @@ fun SettingsMain(go: (String) -> Unit) {
           }
         }
         Divider()
-        // 2.7 可更换图标 (launcher may take a few seconds to redraw the home-screen icon)
+        // 可更换图标 (the launcher may take a few seconds to redraw the home-screen icon)
         Box {
           SettingRow(Icons.Outlined.Apps, "App 图标", trailing = { T(AppIcon.options.toMap()[appIcon] ?: "星轨", 17f, color = pal.secondary) }) { iconMenu = true }
           DropdownMenu(iconMenu, { iconMenu = false }, Modifier.align(Alignment.TopEnd)) {
@@ -218,7 +216,6 @@ fun SettingsMain(go: (String) -> Unit) {
         Divider()
         SettingRow(Icons.Outlined.School, "操作演示", chevron = true) { Tour.start(firstRun = false) }
       }
-      // 2.6 应用锁
       val lockOK = remember(AppLock.resumeTick) { AppLock.available(ctx) }
       FormGroup(footer = if (!lockOK) "请先在系统设置中设置锁屏密码" else "打开星流账号、或离开后再回来时，要验证指纹、面部或锁屏密码。开启后，查看完整账号也要先验证。") {
         SettingRow(Icons.Outlined.Lock, "应用锁", color = if (lockOK || AppLock.enabled) null else pal.tertiary, trailing = {
@@ -244,7 +241,7 @@ fun SettingsMain(go: (String) -> Unit) {
         Demo.hasReal(Store.data) -> "已经有自己的数据时不能载入示例，免得和真实数据混在一起。"
         else -> ""
       }) {
-        // 2.6: exporting always asks for the screen lock first (when the device has one), then for a password
+        // exporting asks for the screen lock first (when there is one), then for a password
         SettingRow(Icons.Outlined.Upload, "导出备份") { act?.let { AppLock.require(it, "导出备份") { askExport = true } } }
         Divider()
         SettingRow(Icons.Outlined.Download, "导入备份") { AppLock.expectReturn(); importer.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }
@@ -265,7 +262,6 @@ fun SettingsMain(go: (String) -> Unit) {
       }
       FormGroup(footer = "更新从 GitHub Releases 下载，直接覆盖安装，数据不会丢失。") {
         val uri = LocalUriHandler.current
-        // 2.13: 当前版本号的标签挂在「软件更新」这一行上
         SettingRow(Icons.Outlined.Update, "软件更新", trailing = { T("当前 " + Updater.installed, 14f, color = pal.secondary) }, chevron = true) { go("update") }
         Divider()
         SettingRow(Icons.Outlined.Info, "关于", chevron = true) { go("about") }
@@ -289,8 +285,7 @@ fun SettingsMain(go: (String) -> Unit) {
     Store.saveRestorePoint("wipe")
     PwSync.wipe(PwVault.allIds(), Sync.on)   // with sync on, the passwords go on the other devices too
     PwVault.deleteAll()   // 本机保存的密码 too (they were never in the restore point)
-    // 验证码: dropping the list makes save() write otpDeleted tombstones for them, so 撤销 and the
-    // 同步-on的其他设备 behave exactly like identities / sites (see Store.save)
+    // dropping the otp list makes save() write otpDeleted tombstones, so 撤销 and other synced devices behave like identities
     Store.mutate("已清空") { it.copy(identities = emptyList(), accounts = emptyList(), otp = emptyList()) }
     Store.setKind(Store.kind); Store.pop()
   }
@@ -317,13 +312,11 @@ fun SettingsMain(go: (String) -> Unit) {
   }
 }
 
-/** Long-press a row and drag it; the first card in each group shows first in the wallet. */
 @Composable
 fun OrderPage(back: () -> Unit) {
   Column {
     SheetBar("设置", "卡片顺序", null, onLeft = back, leftIcon = true)
     FormScroll {
-      // the hint goes under the last group that has cards
       val last = listOf("login", "phone", "email").firstOrNull { t -> Store.data.identities.any { it.type == t } }
       val hint = "长按拖动排序，排在第一位的卡会在卡包里最先出现。"
       OrderGroup("email", "邮箱", if (last == "email") hint else null)
@@ -342,9 +335,8 @@ fun OrderGroup(type: String, title: String, footer: String?) {
   val rowH = 58.dp
   val slot = with(LocalDensity.current) { rowH.toPx() }
   val ids = list.map { it.id }
-  // Local order; rows never move in the layout while a finger is down. Neighbours slide out of the
-  // way with a translation, the lifted row follows the finger, and the new order is committed once,
-  // after the lifted row has settled into its slot (same frame the translations are dropped).
+  // rows never move in the layout while a finger is down: a lifted row follows the finger and the new order is
+  // committed once it settles into its slot (same frame the neighbour translations are dropped)
   var order by remember { mutableStateOf(ids) }
   var dragId by remember { mutableStateOf<String?>(null) }
   var settling by remember { mutableStateOf(false) }
@@ -537,7 +529,6 @@ fun SyncPage(back: () -> Unit) {
             Chips(Sync.DAV_PRESETS.map { it.name to null }, preset?.name) { name ->
               val p = Sync.DAV_PRESETS.first { it.name == name }
               davPick = p.id; error = ""
-              // a template selects its first placeholder so typing replaces it
               val ph = listOf("NAS地址", "你的域名", "节点名", "地址").firstOrNull { it in p.url }
               val at = if (ph != null) p.url.indexOf(ph) else -1
               davUrl = androidx.compose.ui.text.input.TextFieldValue(p.url,
@@ -625,7 +616,7 @@ fun ExportDialog(onDismiss: () -> Unit, onReady: (String, Int) -> Unit) {
   val ctx = LocalContext.current
   val act = ctx.fragmentActivity()
   var encrypt by remember { mutableStateOf(true) }
-  // 2.11: 验证码 and 密码 are the same level — two independent ticks, both on by default
+  // 验证码 and 密码 are the same level: two independent ticks, both on by default
   var withOtp by remember { mutableStateOf(true) }
   var withPw by remember { mutableStateOf(true) }
   var p1 by remember { mutableStateOf("") }
@@ -635,8 +626,8 @@ fun ExportDialog(onDismiss: () -> Unit, onReady: (String, Int) -> Unit) {
   val scope = rememberCoroutineScope()
   val otpN = Store.data.otp.size
   val pwN = remember { PwVault.init(ctx); PwVault.count() }
-  // 2.12: a plain file never carries 验证码 or 密码 — the two ticks only exist inside an encrypted backup.
-  //       The checked state the user chose is kept while encryption is off, so turning it back on restores it.
+  // a plain file never carries 验证码 or 密码; the user's checked state is kept while encryption is off, so
+  // turning encryption back on restores it
   val otpOn = encrypt && withOtp
   val pwOn = encrypt && withPw
   val small = androidx.compose.ui.unit.TextUnit(13f, androidx.compose.ui.unit.TextUnitType.Sp)
@@ -691,7 +682,7 @@ fun ExportDialog(onDismiss: () -> Unit, onReady: (String, Int) -> Unit) {
     dismissButton = { androidx.compose.material3.TextButton({ onDismiss() }, enabled = !busy) { Text("取消") } })
 }
 
-/** An encrypted backup was picked: ask for its password; a wrong one shows 密码错误 and can be tried again. */
+/** An encrypted backup was picked: ask for its password */
 @Composable
 fun BackupPasswordDialog(env: String, onDismiss: () -> Unit, onPlain: (String) -> Unit) {
   if (AppLock.blocking) return

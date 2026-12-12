@@ -114,7 +114,6 @@ fun SitesScreen() {
           T("还没有网站", 20f, FontWeight.Bold)
           T(if (Store.data.identities.isEmpty()) "先添加一个邮箱或手机号，再记下用它注册的网站与 App。" else "记下一个网站或 App，选上它用的是哪个邮箱、哪个手机号。", 15f, color = pal.secondary, align = TextAlign.Center)
           if (Store.data.identities.isEmpty()) {
-            // nothing to pick in the picker yet: the identity comes first
             Box(Modifier.padding(top = 6.dp).press { Store.push(Route.NewIdentity(Store.kind)) }.clip(CircleShape).background(pal.accent).padding(horizontal = 18.dp, vertical = 10.dp)) {
               T("添加身份", 15f, FontWeight.SemiBold, Color.White)
             }
@@ -177,7 +176,6 @@ private fun SiteRow(a: Account) {
     }
   }
   Box(Modifier.fillMaxWidth()) {
-    // the actions sit behind the row and show as it slides left
     if (offset.value < 0f) Row(Modifier.matchParentSize(), horizontalArrangement = Arrangement.End) {
       actions.forEach { (label, icon, tint) ->
         Column(Modifier.width(64.dp).fillMaxHeight().press(0.92f) { run(label) }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {

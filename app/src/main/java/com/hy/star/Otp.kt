@@ -1,9 +1,8 @@
 package com.hy.star
 
-// 动态口令内核。算法与解析行为逐条对齐 Stratum（GPL-3.0）的
-// Stratum.Core：Generator/{HmacOtp,Totp,Hotp,SteamOtp,YandexOtp,MobileOtp}、
-// AuthenticatorType、UriParser、OtpAuthMigration、CodeGrouping。
-// 纯 Kotlin（无 Android 依赖），可在 JVM 单测里跑 RFC 4226 / 6238 向量。
+// 动态口令内核。算法与解析行为逐条对齐 Stratum（GPL-3.0）的 Stratum.Core：
+// Generator/{HmacOtp,Totp,Hotp,SteamOtp,YandexOtp,MobileOtp}、AuthenticatorType、UriParser、
+// OtpAuthMigration、CodeGrouping。纯 Kotlin（无 Android 依赖），可在 JVM 单测里跑 RFC 4226 / 6238 向量。
 
 import kotlinx.serialization.Serializable
 import java.io.ByteArrayOutputStream
@@ -19,23 +18,18 @@ data class OtpAccount(
   val issuer: String = "",
   val username: String = "",
   val secret: String = "",
-  /** Yandex / mOTP 的 PIN */
   val pin: String? = null,
-  /** sha1 | sha256 | sha512 */
   val algorithm: String = "sha1",
   val digits: Int = 6,
   val period: Int = 30,
-  /** HOTP 计数器 */
   val counter: Long = 0,
   val category: String? = null,
   val notes: String? = null,
-  /** 手动排序：小的在前 */
   val order: Double? = null,
   @Serializable(with = MsSerializer::class) val updatedAt: Double? = null,
   val demo: Boolean? = null,
 ) {
   val spec: OtpType get() = OtpType.of(type)
-  /** 列表与详情页显示的名字 */
   val title: String get() = issuer.ifBlank { username.ifBlank { "未命名" } }
   val subtitle: String get() = when {
     issuer.isBlank() -> username
@@ -46,7 +40,6 @@ data class OtpAccount(
 
 enum class OtpMethod { TIME, COUNTER }
 
-/** 五种类型的能力表，对应 Stratum 的 AuthenticatorTypeSpecification。 */
 enum class OtpType(
   val key: String,
   val label: String,
@@ -165,20 +158,17 @@ object Otp {
     OtpType.TOTP -> hmacCode(a, nowSec / a.period.coerceAtLeast(1))
   }
 
-  /** 这一条现在能不能算（密钥为空 / 非法时不显示） */
   fun safeCode(a: OtpAccount, nowSec: Long): String = runCatching { code(a, nowSec) }.getOrDefault("")
 
   /** TOTP / Steam / Yandex / mOTP 的周期（HOTP 用 30 只是为了让进度环静下来） */
   fun periodOf(a: OtpAccount): Int = if (a.spec == OtpType.TOTP) a.period.coerceAtLeast(1) else a.spec.defaultPeriod
 
-  /** 距离下一次刷新还有多少秒 */
   fun secondsLeft(a: OtpAccount, nowSec: Long): Int {
     if (a.spec == OtpType.HOTP) return periodOf(a)
     val p = periodOf(a)
     return (p - (nowSec % p)).toInt().let { if (it == 0) p else it }
   }
 
-  /** 进度环：1 → 刚刷新，0 → 即将刷新 */
   fun progress(a: OtpAccount, nowSec: Long): Float {
     if (a.spec == OtpType.HOTP) return 1f
     val p = periodOf(a)

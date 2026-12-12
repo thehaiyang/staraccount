@@ -1,14 +1,11 @@
 package com.hy.star
 
-// 其它 App 的验证码导出文件解析（含加密导出）。算法与参数逐条对照
-// Stratum.Core/src/Converter 与 Converter/Crypto：
+// 其它 App 的验证码导出文件解析（含加密导出），参数逐条对照 Stratum.Core/src/Converter：
 //   Aegis       scrypt(N,R,P) → AES-GCM 解 slot 得到 masterKey → 再用 masterKey AES-GCM 解 db
-//   andOTP      4 字节大端迭代数 | salt16 | iv12 | AES-GCM(明文||tag)，PBKDF2-HMAC-SHA1
+//   andOTP      4 字节大端迭代数 | salt12 | iv12 | AES-GCM(明文||tag)，PBKDF2-HMAC-SHA1
 //   2FAS        servicesEncrypted = "密文b64:saltB64:ivB64"，PBKDF2-HMAC-SHA256 10000 次 → AES-GCM
 //   Bitwarden   kdfType 0=PBKDF2-SHA256 / 1=Argon2id，HKDF 派生 enc/mac，HMAC 校验后 AES-CBC
-//   TOTP Auth   base64 文件，key = SHA-256(密码)，AES-CBC/PKCS7
-//   Ente        Argon2id → XChaCha20-Poly1305；WinAuth 加密 zip；AuthPlus SQLite
-//   KeePass     KDBX4（AES-KDF/Argon2 + 分块 HMAC），见 KeePass.kt
+//   TOTP Auth   base64 文件，key = SHA-256(密码)，AES-CBC/PKCS7；KeePass 见 KeePass.kt
 
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -83,19 +80,16 @@ object OtpConvert {
         root["entries"] is JsonArray -> return Source.PROTON
       }
     }
-    // andOTP 加密备份：前 4 字节是大端迭代数，后面是 salt / iv / 密文
     if (data.size > 40) {
       val it = ((data[0].toInt() and 0xFF) shl 24) or ((data[1].toInt() and 0xFF) shl 16) or
         ((data[2].toInt() and 0xFF) shl 8) or (data[3].toInt() and 0xFF)
       if (it in 1000..20_000_000 && data.drop(4).any { b -> b < 9 || b > 13 }) return Source.ANDOTP
     }
-    // WinAuth：加密 zip
     if (data.size > 4 && data[0] == 'P'.code.toByte() && data[1] == 'K'.code.toByte() &&
       data[2] == 3.toByte() && data[3] == 4.toByte()
     ) return Source.WINAUTH
     // AuthPlus：SQLCipher 加密库，按 1024 字节页对齐
     if (data.size % 1024 == 0 && data.size >= 1024) return Source.AUTHPLUS
-    // TOTP Authenticator：整份文件是一段 base64 文本
     if (text.length > 64 && text.all { it.isLetterOrDigit() || it == '+' || it == '/' || it == '=' }) return Source.TOTP_AUTH
     return null
   }
@@ -519,7 +513,7 @@ object OtpConvert {
     return uriList(String(raw, Charsets.UTF_8))
   }
 
-  /** 读 zip 里的第一个条目：返回 (数据起始偏移, 压缩方法, 压缩后长度, 是否加密, crc) —— 用数值数组承载 */
+  /** 第一个条目的数据起始偏移 / 压缩方法 / 压缩后长度 / crc / flags */
   private class ZipEntryInfo(val offset: Int, val method: Int, val size: Int, val crc: Long, val flags: Int)
 
   private fun findEocd(b: ByteArray): Int {
@@ -532,7 +526,6 @@ object OtpConvert {
     return -1
   }
 
-  /** 直接解析中央目录，拿 local header 偏移与压缩信息 */
   private fun readZipEntry(b: ByteArray): ZipEntryInfo? {
     val eocd = findEocd(b)
     if (eocd < 0) return null

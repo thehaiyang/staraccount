@@ -91,7 +91,6 @@ fun TopButtons() {
     }
     Spacer(Modifier.width(8.dp))
     Box {
-      // + asks what to add: an identity (email / phone / Apple ID…) or a site / App; the 操作演示 still goes straight to the picker
       RoundButton(Modifier.tourAnchor("add"), onClick = { if (Tour.step == "add") Store.push(Route.Picker(Store.active?.id)) else menu = true }, onLongClick = { menu = true }) { Icon(Icons.Filled.Add, "添加", Modifier.size(22.dp), tint = pal.accent) }
       DropdownMenu(menu, { menu = false }) {
         DropdownMenuItem({ androidx.compose.material3.Text("添加身份") }, { menu = false; Store.push(Route.NewIdentity(Store.kind)) }, leadingIcon = { Icon(Icons.Outlined.Badge, null) })
@@ -161,7 +160,6 @@ fun KindSwitch(modifier: Modifier) {
   }
 }
 
-/** Coverflow of identity cards; the glow behind follows the front card. */
 @Composable
 fun Deck(kind: String) {
   val deck = Store.data.identities.filter { it.type == kind }
@@ -175,7 +173,6 @@ fun Deck(kind: String) {
       if (Store.activeID != id && Store.kind == kind) { Store.activeID = id; hap(TICK) }
     }
   }
-  // follow external changes (new card focused, demo)
   LaunchedEffect(Store.activeID, ids) {
     val k = ids.indexOf(Store.activeID)
     if (k >= 0 && k != pager.currentPage && !pager.isScrollInProgress) pager.animateScrollToPage(k, animationSpec = calm())
@@ -228,8 +225,7 @@ fun AddCard(kind: String, modifier: Modifier = Modifier) {
   }
 }
 
-/** Icons of what the front card unlocks. On the dashed 「添加…」 card (with cards of this kind before it) there is no
- *  card to show Apps for: a quiet line instead of jumping to every App. The empty wallet keeps the full grid. */
+/** Icons of what the front card unlocks. On the dashed 「添加…」 card there is no card to show Apps for: a quiet line instead of jumping to every App. */
 @Composable
 fun AppGrid(modifier: Modifier) {
   val ghost = Store.activeID == "add" && Store.deck.isNotEmpty()

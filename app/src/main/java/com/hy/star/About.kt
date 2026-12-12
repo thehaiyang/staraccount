@@ -36,14 +36,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /*
- * 关于 (2.13). 合规信息都摆在这一页上，不藏在别处：
- *   - 这是什么：account-atlas 的 Android 端移植 + 二次开发，OTP 内核与导入能力移植自 Stratum；非官方版本
- *   - 上游项目：名字、作者、许可证、仓库地址（可直接点开）
- *   - 许可证：本程序整体 GPL-3.0，附「查看全文」；修改版 / 衍生作品分发时必须同样以 GPL-3.0 提供源码
- *   - 第三方组件与各自的许可证
- *   - 品牌与图标：上游 Logo / 应用图标不在 GPL 范围内（版权归原作者），站点图标归各自所有者
- *
- * 上游 account-atlas 的 NOTICE.md 要求：保留版权与许可声明、不得以官方版名义发布。本页就是那个「保留声明」。
+ * 关于. 合规信息都摆在这一页上：这是什么、上游项目与许可证、第三方组件、品牌与图标。
+ * 上游 account-atlas 的 NOTICE.md 要求保留版权与许可声明、不得以官方版名义发布 —— 本页就是那个「保留声明」。
  */
 
 private const val ATLAS_REPO = "https://github.com/Ckxkx/account-atlas"

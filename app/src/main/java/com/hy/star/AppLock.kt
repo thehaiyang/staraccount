@@ -43,30 +43,20 @@ import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 
 /**
- * 2.6 应用锁 (off by default). Unlocks with BiometricPrompt: fingerprint / face (strong or weak) or the
- * screen-lock PIN / pattern / password. BIOMETRIC_STRONG | BIOMETRIC_WEAK | DEVICE_CREDENTIAL is the same
- * bit set as BIOMETRIC_WEAK | DEVICE_CREDENTIAL, a combination the library supports on every API level
- * (STRONG | DEVICE_CREDENTIAL alone is not supported on API 28-29). No negative button: with
- * DEVICE_CREDENTIAL allowed the library forbids one.
- *
- * - launch: locked; back from the background after the chosen delay (立即 / 1 分钟 / 5 分钟): locked again
- * - onPause with the lock on: the screen is covered (privacy in the app switcher). No FLAG_SECURE, so
- *   screenshots keep working; on API 33+ the recents thumbnail is turned off while the lock is on.
- * - with the lock on, the eye (and turning 默认隐藏账号 off) needs one authentication per foreground session
+ * 应用锁 (off by default). Unlocks with BiometricPrompt: fingerprint / face (strong or weak) or the screen-lock PIN.
+ * AUTHENTICATORS equals BIOMETRIC_WEAK | DEVICE_CREDENTIAL: STRONG | DEVICE_CREDENTIAL alone fails on API 28-29, and
+ * DEVICE_CREDENTIAL forbids a negative button. The app-switcher cover has no FLAG_SECURE (API 33+ hides the thumbnail).
  */
 object AppLock {
   const val AUTHENTICATORS = BIOMETRIC_STRONG or BIOMETRIC_WEAK or DEVICE_CREDENTIAL
   private lateinit var prefs: SharedPreferences
 
   var enabled by mutableStateOf(false); private set
-  /** seconds in the background before it locks again: 0 (立即), 60, 300 */
   var relockSec by mutableIntStateOf(0); private set
   var locked by mutableStateOf(false); private set
   var covered by mutableStateOf(false); private set
   var resumed by mutableStateOf(false); private set
-  /** bumped on every resume, so availability (a screen lock added in system settings) is read again */
   var resumeTick by mutableIntStateOf(0); private set
-  /** the eye asked for authentication already in this foreground session */
   var revealOK = false; private set
   private var authing = false
   /** our own file picker / share sheet is opening: coming back from it is not "returning to the app" */
@@ -87,7 +77,6 @@ object AppLock {
   val RELOCK = listOf(0 to "立即", 60 to "1 分钟", 300 to "5 分钟")
   fun relockLabel() = RELOCK.firstOrNull { it.first == relockSec }?.second ?: "立即"
 
-  /** a screen lock (PIN / pattern / password, maybe with fingerprint or face) is set up */
   fun available(ctx: Context): Boolean =
     runCatching { BiometricManager.from(ctx).canAuthenticate(AUTHENTICATORS) == BiometricManager.BIOMETRIC_SUCCESS }.getOrDefault(false)
 
@@ -113,8 +102,7 @@ object AppLock {
   fun authenticate(act: FragmentActivity, title: String, onResult: (Boolean) -> Unit) =
     authenticateWith(act, title, null, AUTHENTICATORS) { onResult(it != null) }
 
-  /** the same prompt, optionally bound to a Keystore operation (密码: [crypto] with a per-use key);
-   *  onResult gets the result only after a successful authentication, null otherwise */
+  /** the same prompt, optionally bound to a Keystore operation (密码: [crypto] with a per-use key) */
   fun authenticateWith(act: FragmentActivity, title: String, crypto: BiometricPrompt.CryptoObject?, authenticators: Int,
                        onResult: (BiometricPrompt.AuthenticationResult?) -> Unit) {
     if (authing) return
@@ -131,7 +119,7 @@ object AppLock {
     runCatching { if (crypto != null) prompt.authenticate(info, crypto) else prompt.authenticate(info) }.onFailure { authing = false; onResult(null) }
   }
 
-  /** for actions that always ask (导出备份). With no screen lock on the device there is nothing to ask. */
+  /** for actions that always ask (导出备份); with no screen lock on the device there is nothing to ask */
   fun require(act: FragmentActivity, title: String, ok: () -> Unit) {
     if (!available(act)) { ok(); return }
     authenticate(act, title) { if (it) ok() }
@@ -148,10 +136,8 @@ object AppLock {
     authenticate(act, "解锁星流账号") { ok -> if (ok) { locked = false; revealOK = true } }
   }
 
-  /** the lock screen asks by itself once each time it appears (not again after a cancel: there's the button) */
   fun autoUnlock(act: FragmentActivity) { if (locked && resumed && !autoAsked) { autoAsked = true; unlock(act) } }
 
-  /** the eye / 默认隐藏账号 off: once per foreground session while the lock is on */
   fun reveal(act: FragmentActivity?, ok: () -> Unit) {
     if (!needsAuthToReveal) { ok(); return }
     if (act == null) return
@@ -159,7 +145,6 @@ object AppLock {
     authenticate(act, "查看完整账号") { if (it) { revealOK = true; ok() } }
   }
 
-  /** turning it on or off asks for the screen lock first */
   fun setEnabled(act: FragmentActivity, on: Boolean) {
     if (on == enabled) return
     if (on && !available(act)) { Store.show("请先在系统设置中设置锁屏密码"); return }

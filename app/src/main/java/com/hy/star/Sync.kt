@@ -30,10 +30,9 @@ import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 import javax.crypto.AEADBadTagException
 
-// Same encrypted file as the web app and iOS: PBKDF2-SHA256 (310k) -> AES-GCM, stored in a private gist (Gitee or GitHub)
-// or, apps only, on a WebDAV server (坚果云 etc.) as <server>/AccountAtlas/atlas.enc.json.
-// WebDAV: provider "webdav", url = server folder (ends with /), user = account, token = 应用密码; gistId stays null.
-// url / user are optional so configs saved by older builds still decode.
+// Same encrypted file as web / iOS: PBKDF2-SHA256 (310k) -> AES-GCM, in a private gist (Gitee / GitHub) or, apps only, on
+// WebDAV (坚果云 etc.) as <server>/AccountAtlas/atlas.enc.json: provider "webdav", url = folder (ends with /), user = account,
+// token = 应用密码, gistId stays null. url / user are optional so configs saved by older builds still decode.
 @Serializable
 data class SyncConf(
   val provider: String? = null,
@@ -63,7 +62,6 @@ object Sync {
 
   val on get() = conf != null
   val provider get() = conf?.provider ?: "github"
-  /** where the file lives, for the status line: 「存放在 …」 */
   val place get() = when (provider) {
     "gitee" -> "Gitee 私有 Gist"
     "webdav" -> davHost(conf?.url).let { h -> if ("jianguoyun" in h) "坚果云 WebDAV" else "WebDAV · $h" }
@@ -124,12 +122,9 @@ object Sync {
   }
 
   // MARK: WebDAV (blocking, call on IO)
-  // GET / PUT with HTTP Basic auth; a strong ETag goes back as If-Match so two devices can't overwrite each other.
-  // OkHttp sends any method name, so MKCOL needs no workaround.
   const val DAV_DIR = "AccountAtlas/"
   const val DAV_JIANGUOYUN = "https://dav.jianguoyun.com/dav/"
-  /** 服务器地址 shortcuts on the WebDAV form, same order and wording as Sync.swift. A template's placeholder
-   *  (NAS地址 / 你的域名 / 用户名 / 节点名 / 地址) is for the user to replace; 账号 and 密码 are never prefilled. */
+  /** 服务器地址 shortcuts on the WebDAV form. A template's placeholder (NAS地址 / 你的域名 / 用户名 / 节点名 / 地址) is for the user to replace; 账号 and 密码 are never prefilled. */
   class DavPreset(val id: String, val name: String, val url: String, val template: Boolean, val hint: String)
   val DAV_PRESETS = listOf(
     DavPreset("jianguoyun", "坚果云", DAV_JIANGUOYUN, false, ""),
@@ -151,7 +146,6 @@ object Sync {
   private class Remote(val text: String?, val etag: String? = null)
 
   fun davHost(url: String?): String = url?.toHttpUrlOrNull()?.host ?: "WebDAV"
-  /** normalizes what the user typed: adds https:// when missing, always ends with / */
   fun davBase(raw: String): String {
     var s = raw.trim()
     if (s.isEmpty()) throw SyncError("请填写 WebDAV 服务器地址")
@@ -174,7 +168,6 @@ object Sync {
     507 -> "WebDAV 空间已满"
     else -> "WebDAV 返回 $code"
   })
-  /** null text = no file yet */
   private fun davRead(base: String, user: String, pass: String, file: String = FILE): Remote {
     davCall(Request.Builder().url(base + DAV_DIR + file), user, pass).use {
       // 坚果云 answers 409 (not 404) when the AccountAtlas folder itself doesn't exist yet
@@ -189,7 +182,6 @@ object Sync {
       if (it.code !in 200..299 && it.code != 405) davFail(it.code, base)
     }
   }
-  /** false = 412, someone else wrote in between (read, merge and try again) */
   private fun davWrite(base: String, user: String, pass: String, content: String, etag: String?, mkdir: Boolean = true, file: String = FILE): Boolean {
     val rb = Request.Builder().url(base + DAV_DIR + file).put(content.toRequestBody("application/json; charset=utf-8".toMediaType()))
     // weak ETags (W/"…") never match If-Match, so only strong ones are sent back
@@ -209,7 +201,6 @@ object Sync {
   const val DAV_PICS = DAV_DIR + "pics/"
   private const val PICS_FOR = "atlas.sync.picsFor"
   private const val PICS_UP = "atlas.sync.picsUp"
-  /** pics/ missing (first picture on this server): MKCOL it once and retry */
   private fun davPutPic(base: String, user: String, pass: String, id: String, blob: ByteArray, mkdir: Boolean = true) {
     val rb = Request.Builder().url("$base$DAV_PICS$id.bin").put(blob.toRequestBody("application/octet-stream".toMediaType()))
     davCall(rb, user, pass).use {
@@ -228,20 +219,16 @@ object Sync {
       return it.body?.bytes()
     }
   }
-  /** which pictures this device already put on this server: kept per sync config, so a new server / account / key starts over */
   private fun picsSig(c: SyncConf) = listOf(c.provider, c.url, c.user, c.salt).joinToString("|")
   private fun uploadedPics(c: SyncConf): MutableSet<String> {
     val p = Store.prefs()
     return if (p.getString(PICS_FOR, null) == picsSig(c)) (p.getStringSet(PICS_UP, null) ?: emptySet()).toMutableSet() else HashSet()
   }
   private fun clearUploadedPics() { Store.prefs().edit().remove(PICS_FOR).remove(PICS_UP).apply() }
-  /** After the data file is merged and written: upload own pictures the server doesn't have from us yet, download the
-   *  ones a card points at that aren't here. Never turns the status into an error: whatever fails is tried next run. */
   private suspend fun syncPics(c: SyncConf, k: ByteArray, d: AtlasData) {
     if (c.provider != "webdav") return
     val ids = picIds(d)
     if (ids.isEmpty()) return
-    // same LAN-only http rule as when sync was turned on
     val base = runCatching { davBase(c.url ?: "") }.getOrNull() ?: return
     val user = c.user ?: return
     val up = uploadedPics(c); var changed = false
@@ -257,12 +244,10 @@ object Sync {
         } else {
           val blob = withContext(Dispatchers.IO) { davGetPic(base, user, c.token, id) } ?: continue
           val jpeg = withContext(Dispatchers.Default) { runCatching { AtlasCrypto.openBytes(blob, k) }.getOrNull() } ?: continue
-          // content-addressed: only bytes that are this id are kept; storing it redraws the cards that wear it
           if (picId(jpeg) == id) CardPics.store(jpeg)
         }
       }
     } catch (_: Exception) {
-      // offline / server refused: stop here, the rest waits for the next run
     }
     if (changed) Store.prefs().edit().putString(PICS_FOR, picsSig(c)).putStringSet(PICS_UP, HashSet(up)).apply()
   }
@@ -357,11 +342,9 @@ object Sync {
         break
       }
     } catch (_: Exception) {
-      // offline / server refused / unreadable file: the data sync is fine, passwords are tried again next run
     }
-    // an older build's passwords are not in the book yet: they need one look (fingerprint) to be added
     if (!pwHinted) {
-      pwHinted = true   // checked once per launch
+      pwHinted = true
       val n = PwVault.unsynced().size
       if (n > 0) { Store.show("本机有 $n 个密码还没加入同步，去 设置 › 加密同步 里加入") }
     }
@@ -371,7 +354,6 @@ object Sync {
     val prov = c.provider ?: "github"
     var id = PwSync.gistFor(c.gistId)
     if (id == null && pwLooked != c.gistId) {
-      // once per run of the app: is there a pw gist from another device?
       val list = api("/gists?per_page=100", token = c.token, prov = prov) as? JsonArray ?: JsonArray(emptyList())
       id = idOf((list.firstOrNull { ((it as? JsonObject)?.get("files") as? JsonObject)?.containsKey(PwSync.FILE) == true } as? JsonObject)?.get("id"))
       pwLooked = c.gistId
@@ -392,7 +374,6 @@ object Sync {
 
   // MARK: 验证码同步 (OtpSync.kt): 与密码一样的办法 —— 自己的加密文件，绝不写进 atlas.enc.json
   private var otpLooked: String? = null
-  /** after the data file: merge this device's verification codes with the cloud's. Never turns the status into an error. */
   private suspend fun syncOtp(c: SyncConf, k: ByteArray, merged: AtlasData) {
     try {
       var tries = 0
@@ -404,8 +385,7 @@ object Sync {
         val cloud = if (stale) OtpCloud()
           else withContext(Dispatchers.Default) { OtpSync.decode(String(AtlasCrypto.open(text, k), Charsets.UTF_8)) }
 
-        // 墓碑归属现在由 AtlasData.otpDeleted 明确给出。旧版把验证码墓碑混在 deleted 里，
-        // 只在「云端或本地还留着这一条」时认领一次（条目都不在了就不需要墓碑），随后写进本文件
+        // 墓碑归属由 AtlasData.otpDeleted 给出；旧版把验证码墓碑混在 deleted 里，只在两边还留着这一条时认领一次
         val both = cloud.otp.map { it.id }.toSet() + merged.otp.map { it.id }
         val legacy = merged.deleted.filterKeys { it in both }
         val localDel = HashMap(merged.otpDeleted).also { m -> for ((id, t) in legacy) m[id] = maxOf(m[id] ?: 0.0, t) }
@@ -415,7 +395,6 @@ object Sync {
         val next = base.copy(otp = out.otp, otpDeleted = out.del)
         if (next.otp != base.otp || next.otpDeleted != base.otpDeleted) Store.adopt(next)
 
-        // 两边都还没有验证码时不建文件；有内容、或发生过删除，才写
         val nothing = out.otp.isEmpty() && out.del.isEmpty() && cloud.otp.isEmpty() && cloud.del.isEmpty()
         if (!nothing && (stale || out.otp != cloud.otp || out.del != cloud.del)) {
           val content = AtlasCrypto.seal(OtpSync.encode(out).toByteArray(Charsets.UTF_8), k, c.salt)
@@ -425,7 +404,6 @@ object Sync {
         break
       }
     } catch (_: Exception) {
-      // 离线 / 服务器拒绝 / 文件读不出来：数据同步已经成功，验证码下次再试
     }
   }
 
@@ -434,7 +412,6 @@ object Sync {
     val prov = c.provider ?: "github"
     var id = OtpSync.gistFor(c.gistId)
     if (id == null && otpLooked != c.gistId) {
-      // once per run of the app: is there a verification-code gist from another device?
       val list = api("/gists?per_page=100", token = c.token, prov = prov) as? JsonArray ?: JsonArray(emptyList())
       id = idOf((list.firstOrNull { ((it as? JsonObject)?.get("files") as? JsonObject)?.containsKey(OtpSync.FILE) == true } as? JsonObject)?.get("id"))
       otpLooked = c.gistId
@@ -454,9 +431,6 @@ object Sync {
     return true
   }
 
-  /** returns true when existing data was found in the cloud */
-  /** WebDAV: [raw] is the 应用密码, [url] / [user] the server and account */
-  /** [known]: salt + key of a saved connection (reconnect without the 同步密码 when it is not stored) */
   suspend fun enable(raw: String, pass: String, prov: String, url: String? = null, user: String? = null, known: Pair<String, ByteArray>? = null): Boolean {
     val token = raw.trim()
     val dav = prov == "webdav"
@@ -512,13 +486,11 @@ object Sync {
   private fun saved(c: SyncConf, pass: String?) =
     SavedConn(c.provider ?: "github", c.token, pass, c.salt, c.key, c.url, c.user, c.gistId, nowMS().toLong())
 
-  /** 关闭同步: this device stops syncing, the connection is remembered (已保存的连接) */
   fun disable() {
     conf?.let { SavedConns.remember(saved(it, null)) }
     conf = null; key = null; state = "off"; err = ""; persistConf(); clearUploadedPics()
   }
 
-  /** one tap on a saved connection: the normal enable path with the saved values */
   suspend fun reconnect(s: SavedConn): Boolean {
     val k = s.key?.let { runCatching { AtlasCrypto.unb64(it) }.getOrNull() }
     val known = if (s.salt != null && k != null) s.salt to k else null

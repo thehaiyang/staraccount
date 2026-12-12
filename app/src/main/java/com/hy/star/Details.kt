@@ -114,10 +114,9 @@ fun IdentityDetail(id: String) {
       SectionLabel("备注")
       T(i.notes, 16f, modifier = Modifier.padding(horizontal = 20.dp).fillMaxWidth().glass(RoundedCornerShape(16.dp)).padding(14.dp))
     }
-    // 2.8: an email (or 微信 / QQ / Facebook) card can keep its own password, on this device only
+    // an email (or 微信 / QQ / Facebook) card can keep its own password, on this device only
     if (i.type == "email" || i.isLogin) PasswordSection(PwVault.identityKey(i.id))
     if (i.isLogin) {
-      // every email / phone this 微信 / QQ is bound to (2.5: can be several, e.g. a phone and the QQ mailbox)
       val binds = Store.bindsOf(i)
       if (binds.isNotEmpty()) {
         SectionLabel(if (binds.size > 1) "绑定的 ${binds.size} 个手机号 / 邮箱" else "绑定")
@@ -130,7 +129,6 @@ fun IdentityDetail(id: String) {
       SectionLabel("绑定了这个号的" + loginGroupName(Store.data))
       Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         logins.forEach { l -> LinkRow(l, "${providerName(l.provider)} ${Store.display(l)}", if (l.label.isNotEmpty()) Store.labelText(l.label) else "绑定了这个号", padded = false) }
-        // 2.5: a QQ / 微信 made from here is already bound to this number or address: nothing to type twice
         Row(Modifier.fillMaxWidth().height(48.dp).press(0.98f) { Store.push(Route.NewIdentity("login", i.id)) }.glass(RoundedCornerShape(18.dp)),
           horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
           Icon(Icons.Filled.Add, null, tint = pal.accent); Spacer(Modifier.width(6.dp)); T("添加绑定的 QQ / 微信 / Facebook", 15f, FontWeight.SemiBold, pal.accent)
@@ -145,7 +143,6 @@ fun IdentityDetail(id: String) {
         Icon(Icons.Filled.Add, null, tint = pal.accent); Spacer(Modifier.width(6.dp)); T("添加网站或 App", 16f, FontWeight.SemiBold, pal.accent)
       }
     }
-    // sites reached through a 微信 / Apple card bound to this number: they are affected when it changes too
     if (!i.isLogin) Store.indirectAccounts(i.id).forEach { (l, list) ->
       SectionLabel("通过${if (l.isQQ) " QQ " else if (l.isFacebook) " Facebook " else "微信"}登录的 ${list.size} 个网站与 App")
       Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -156,7 +153,7 @@ fun IdentityDetail(id: String) {
   if (askDelete) Confirm("删除 ${Store.title(i)}？", (if (accs.isEmpty()) "删除后可以撤销。" else "它会从 ${accs.size} 个网站与 App 的记录里移除，这些网站本身会保留。") + (if (PwVault.has(PwVault.identityKey(i.id))) "保存在这台设备上的密码也会一起删除（撤销可以找回）。" else ""), "删除", { askDelete = false }) {
     Store.deleteIdentity(i.id)
     Store.setKind(Store.kind)
-    Store.dropRoutes(i.id)   // this sheet and any other sheet still open on it (e.g. 关系图 → App → back to it)
+    Store.dropRoutes(i.id)
   }
 }
 
@@ -177,7 +174,6 @@ fun AccountDetail(id: String) {
     a.handle?.let { T(Store.handleText(it), 15f, color = pal.secondary, modifier = Modifier.padding(top = 2.dp)) }
     Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
       Tag(a.category)
-      // the website opens from its domain chip
       if (d.isNotEmpty()) Row(Modifier.press(0.94f) { runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://$d"))) } }
         .clip(CircleShape).background(pal.glass).padding(horizontal = 9.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         T(d, 12f, FontWeight.Medium, pal.accent)
@@ -186,7 +182,6 @@ fun AccountDetail(id: String) {
       }
     }
     Row(Modifier.padding(horizontal = 20.dp).padding(top = 24.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-      // 2.5: copies the value of the identity this app logs in with (a chooser when there are several)
       ActionTile("复制账号", Icons.Outlined.ContentCopy, Modifier.weight(1f), disabled = linked.isEmpty(), sub = if (linked.isEmpty()) "未关联身份" else null) {
         if (linked.size == 1) { Store.copySecret(ctx, linked[0].value, maskValue(linked[0])); hap(CONFIRM) } else chooser = true
       }
@@ -240,7 +235,6 @@ fun AccountDetail(id: String) {
   }
 }
 
-/** A tappable row with a small card that opens that identity. */
 @Composable
 fun LinkRow(i: Identity, title: String, sub: String, padded: Boolean = true) {
   Row(Modifier.then(if (padded) Modifier.padding(horizontal = 20.dp) else Modifier).fillMaxWidth().press(0.98f) { Store.push(Route.IdentityR(i.id)) }

@@ -146,15 +146,13 @@ fun Segmented(options: List<Pair<String, String>>, selected: String, onPick: (St
   }
 }
 
-/** 怎么登录 / 用哪个身份: every email, phone, 微信 and QQ in one list (Apple IDs badged), and 新建 only when
- *  none fits. A value that already exists is never typed in again: 新建 picks the existing card. */
+/** 怎么登录 / 用哪个身份: every email, phone, 微信 and QQ in one list (Apple IDs badged), 新建 only when none fits; a value that already exists is never typed in again. */
 @Composable
 fun IdentityToggles(selected: List<String>, onChange: (List<String>) -> Unit) {
   val hap = haptics()
   val all = Store.data.identities.filter { it.type in KINDS }
   val rank = { i: Identity -> when { i.type == "email" -> 0; i.type == "phone" -> 1; i.isFacebook -> 4; i.isQQ -> 3; else -> 2 } }
   val sorted = all.withIndex().sortedWith(compareBy({ rank(it.value) }, { it.index })).map { it.value }
-  // 2.5: a 微信 / QQ sits right under the (first) phone or email it is bound to; unbound ones come last
   val under = sorted.filter { it.isLogin }.groupBy { l -> Store.bindsOf(l).firstOrNull()?.id }
   val list = sorted.filter { !it.isLogin }.flatMap { listOf(it) + (under[it.id] ?: emptyList()) } + (under[null] ?: emptyList())
   var creating by remember { mutableStateOf(false) }
@@ -241,32 +239,29 @@ fun IdentityForm(existing: Identity?, type0: String, defaultColor: String, prese
   var type by remember { mutableStateOf(existing?.type ?: type0) }
   var value by remember { mutableStateOf(existing?.value ?: "") }
   var label by remember { mutableStateOf(existing?.label ?: "") }
-  // 2.4: 微信, QQ (and Facebook) are the only login cards; an Apple ID is a flag on its email / phone
+  // 微信, QQ (and Facebook) are the only login cards; an Apple ID is a flag on its email / phone
   var provider by remember { mutableStateOf(existing?.provider?.takeIf { it in LOGIN_PROVIDERS } ?: "wechat") }
-  // 2.5: a 微信 / QQ can be bound to several (a phone and the QQ mailbox); from a phone's 「添加绑定的 QQ / 微信」 it starts bound to it
+  // a 微信 / QQ can be bound to several (a phone and the QQ mailbox); from a phone's 「添加绑定的 QQ / 微信」 it starts bound to it
   var binds by remember { mutableStateOf(existing?.bindIds?.filter { v -> Store.identity(v)?.let { !it.isLogin } == true } ?: listOfNotNull(presetVia)) }
-  var addNew by remember { mutableStateOf(false) }   // a number / address not in the list yet
+  var addNew by remember { mutableStateOf(false) }
   var viaNew by remember { mutableStateOf("") }
-  // a new login card starts in its brand colour, until the user picks one
   var colorTouched by remember { mutableStateOf(existing != null) }
   var color by remember { mutableStateOf(existing?.color ?: if (type0 == "login") providerColor("wechat") else defaultColor) }
   var notes by remember { mutableStateOf(existing?.notes ?: "") }
   var esim by remember { mutableStateOf(existing?.esim == true) }
-  // 2.8 运营商: "" = 自动 (from the number), one of CARRIER_CHOICES, or "*" = 自定义 (carrierText)
+  // 运营商: "" = 自动 (from the number), one of CARRIER_CHOICES, or "*" = 自定义 (carrierText)
   val car0 = existing?.carrierName?.trim().orEmpty()
   var carrierPick by remember { mutableStateOf(if (car0.isEmpty()) "" else if (car0 in CARRIER_CHOICES) car0 else "*") }
   var carrierText by remember { mutableStateOf(if (car0 in CARRIER_CHOICES) "" else car0) }
   var apple by remember { mutableStateOf(existing?.apple == true) }
-  // card background: bg = official id ("" none); pic = an own picture that is on this device ("" none);
-  // picKeep = the card's picture lives on another device (not here yet): kept as is unless the user picks something else
+  // card background: bg = official id ("" none); pic = an own picture on this device ("" none); picKeep = the card's picture lives on another device, kept unless the user picks something else
   var bg by remember { mutableStateOf(existing?.bg.orEmpty()) }
   var pic by remember { mutableStateOf(existing?.pic?.takeIf { CardPics.has(it) }.orEmpty()) }
   var picKeep by remember { mutableStateOf(existing?.pic?.takeIf { !CardPics.has(it) }.orEmpty()) }
   val hap = haptics()
   val scope = rememberCoroutineScope()
   val ctx = androidx.compose.ui.platform.LocalContext.current
-  // the picture is processed and stored (by content id) right away so the preview can show it; only 保存 points the
-  // card at it, and a picture nobody points at is deleted at the next launch
+  // the picture is stored (by content id) right away so the preview can show it; only 保存 points the card at it, and one nobody points at is deleted at the next launch
   val photo = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
     if (uri != null) scope.launch {
       val id = CardPics.fromUri(ctx, uri)
@@ -278,7 +273,6 @@ fun IdentityForm(existing: Identity?, type0: String, defaultColor: String, prese
   val carrierOut: String? = if (type == "phone") (if (carrierPick == "*") carrierText else carrierPick).trim().ifEmpty { null } else null
   val appleOut: Boolean? = if (!login && apple) true else null
   val providerOut = if (login) provider else null
-  // at most one of the two: an own picture (here or on another device) wins over an official one
   val picOut = pic.ifEmpty { picKeep }.ifEmpty { null }
   val bgOut = if (picOut == null) bg.ifEmpty { null } else null
   val bindsOut = if (login) binds else emptyList()
@@ -303,14 +297,11 @@ fun IdentityForm(existing: Identity?, type0: String, defaultColor: String, prese
     val v = value.trim()
     val bound = bindsOut.toMutableList()
     if (login && addNew && viaNew.isNotBlank()) Store.ensureIdentity(if (viaNew.contains('@')) "email" else "phone", viaNew).first.let { if (it !in bound) bound += it }
-    // a QQ / Facebook whose value is an email (or phone) you already have: bind it to that instead of typing it twice
     if (login) autoBinds(Store.data, provider, v).forEach { if (it !in bound) bound += it }
     if (existing != null) {
       Store.mutate("已保存") { s -> s.copy(identities = s.identities.map {
-        // edited by the user: a sample card becomes theirs
         if (it.id == existing.id) it.copy(type = type, value = v, label = label.trim(), color = color, notes = notes.trim(), esim = esimOut, apple = appleOut, provider = providerOut, demo = null, bg = bgOut, pic = picOut, carrierName = carrierOut)
           .let { x -> if (login) x.withBinds(bound) else x }
-        // a card that stops being an email / phone can no longer be what a login is bound to
         else if (type == "login" && existing.id in it.bindIds) it.withBinds(it.bindIds - existing.id) else it
       }) }
       Store.setKind(type, existing.id)
@@ -409,7 +400,6 @@ fun IdentityForm(existing: Identity?, type0: String, defaultColor: String, prese
           if (carrierPick == "*") { Divider(); Field(carrierText, { carrierText = it }, "运营商名称，例如 Google Fi") }
         }
         FormGroup("卡面") {
-          // login cards also offer their brand skins (微信绿 / QQ 蓝 / Facebook 蓝)
           val swatches = (if (login || color in BRAND_SKINS.map { it.first }) BRAND_SKINS else emptyList()) + SKINS
           Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             swatches.chunked(5).forEach { row ->
@@ -489,7 +479,6 @@ fun AppleBadge() {
 
 // MARK: - account form
 
-/** App Store artwork thumbnail (artworkUrl100) for suggestion lists, letter/favicon until it loads. */
 @Composable
 fun HitThumb(hit: AppHit, size: androidx.compose.ui.unit.Dp, modifier: Modifier = Modifier) {
   val url = hit.artworkUrl100
@@ -526,11 +515,10 @@ fun AccountForm(existing: Account) {
   var icon by remember { mutableStateOf(existing.icon) }
   var catMenu by remember { mutableStateOf(false) }
   var iconMenu by remember { mutableStateOf(false) }
-  var storeSearch by remember { mutableStateOf(false) }   // 更换图标 › 从 App Store 搜索
-  // suggestions show only while the user is typing a name
+  var storeSearch by remember { mutableStateOf(false) }
   var typed by remember { mutableStateOf(false) }
   var hits by remember { mutableStateOf(listOf<AppHit>()) }
-  var pending by remember { mutableStateOf<AppHit?>(null) }   // App Store pick whose icon is downloading
+  var pending by remember { mutableStateOf<AppHit?>(null) }
   var token by remember { mutableIntStateOf(0) }
   val scope = rememberCoroutineScope()
   val ctx = androidx.compose.ui.platform.LocalContext.current
@@ -575,7 +563,6 @@ fun AccountForm(existing: Account) {
   LaunchedEffect(allCats) { category = Store.catFollow(category) }
 
   Column {
-    // pending: an App Store icon still downloading, saving now would drop it
     SheetBar("取消", "编辑", "保存", name.isNotBlank() && pending == null) {
       Store.mutate("已保存") { s -> s.copy(accounts = s.accounts.map {
         if (it.id == existing.id) it.copy(name = name.trim(), domain = cleanDomain(domain), category = category, notes = notes.trim(), handle = handle.trim().ifEmpty { null }, identityIds = ids,
@@ -654,7 +641,7 @@ private fun AppStoreIconDialog(initial: String, onDismiss: () -> Unit, onPick: (
   LaunchedEffect(term) {
     if (term.isEmpty()) { hits = emptyList(); phase = "idle"; return@LaunchedEffect }
     phase = "loading"
-    if (first) first = false else delay(350)   // a newer query cancels this one, so late results are dropped
+    if (first) first = false else delay(350)
     val r = AppStore.searchOrNull(term)
     if (r == null) { hits = emptyList(); phase = "offline" } else { hits = r.distinctBy { it.trackName }; phase = "done" }
   }
@@ -693,7 +680,6 @@ private fun AppStoreIconDialog(initial: String, onDismiss: () -> Unit, onPick: (
 
 // MARK: - add apps: pick sites, then pick which email / phone each uses
 
-/** "更换图标" badge over an icon: tap opens 从相册选择 / 使用默认图标. */
 @Composable
 private fun IconBadge(modifier: Modifier = Modifier) {
   Box(modifier.size(22.dp).clip(CircleShape).background(pal.accent).border(2.dp, if (pal.dark) hex("#2c2c2e") else Color.White, CircleShape), contentAlignment = Alignment.Center) {
@@ -707,7 +693,6 @@ fun PickerSheet(presetIdentity: String?) {
   var cat by remember { mutableStateOf("常用") }
   val picked = remember { mutableStateListOf<Preset>() }
   val handles = remember { mutableStateMapOf<String, String>() }
-  // during the 操作演示 the identity is picked by hand, as a step of its own
   var ids by remember { mutableStateOf(listOfNotNull(presetIdentity?.takeIf { !Tour.on })) }
   var step2 by remember { mutableStateOf(false) }
   var manual by remember { mutableStateOf(false) }
@@ -716,15 +701,13 @@ fun PickerSheet(presetIdentity: String?) {
   val customList = Store.customAppList
   val custom = customList.map { it.preset }
   val customIcons = customList.mapNotNull { c -> c.icon?.let { c.preset.name.lowercase() to it } }.toMap()
-  // App Store results for the search box, and the icons of the ones picked
   var hits by remember { mutableStateOf(listOf<AppHit>()) }
   val hitOf = remember { mutableStateMapOf<String, AppHit>() }
   val icons = remember { mutableStateMapOf<String, String>() }
-  // icons the user chose on the handles step ("" = 使用默认图标)
   val photos = remember { mutableStateMapOf<String, String>() }
-  var menuFor by remember { mutableStateOf<String?>(null) }      // long-pressed tile in 我添加的
+  var menuFor by remember { mutableStateOf<String?>(null) }
   var confirmRemove by remember { mutableStateOf<Preset?>(null) }
-  var iconMenuFor by remember { mutableStateOf<String?>(null) }  // handles step: 更换图标 menu
+  var iconMenuFor by remember { mutableStateOf<String?>(null) }
   var photoFor by remember { mutableStateOf<String?>(null) }
   val scope = rememberCoroutineScope()
   val ctx = androidx.compose.ui.platform.LocalContext.current
@@ -741,7 +724,6 @@ fun PickerSheet(presetIdentity: String?) {
   LaunchedEffect(picked.size) { if (picked.isNotEmpty()) Tour.advance("pick", "next") else Tour.advance("next", "pick") }
   LaunchedEffect(step2) { if (step2) Tour.advance("next", "who") else if (Tour.step == "who" || Tour.step == "save") Tour.step = "next" }
   LaunchedEffect(ids) { if (ids.isNotEmpty()) Tour.advance("who", "save") else Tour.advance("save", "who") }
-  // 我添加的 emptied: the tab goes away, back to 常用
   LaunchedEffect(custom.isEmpty()) { if (custom.isEmpty() && cat == "我添加的") cat = "常用" }
   val photo = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
     val k = photoFor; photoFor = null
@@ -768,7 +750,6 @@ fun PickerSheet(presetIdentity: String?) {
     }
     Store.unhideApps(made.map { it.name })
     Store.mutate(if (made.size == 1) "已添加 ${made[0].name}" else "已添加 ${made.size} 个网站与 App") { s -> s.copy(accounts = s.accounts + made) }
-    // App Store icons still downloading: attach them when they arrive
     made.filter { it.icon == null && photos[it.name.lowercase()] == null }.forEach { a ->
       val h = hitOf[a.name.lowercase()] ?: return@forEach
       Store.scope.launch {
@@ -776,7 +757,6 @@ fun PickerSheet(presetIdentity: String?) {
         if (Store.account(a.id)?.icon == null) { Store.data = Store.data.copy(accounts = Store.data.accounts.map { if (it.id == a.id && it.icon == null) it.copy(icon = ic) else it }); Store.save() }
       }
     }
-    // one new entry (not the 操作演示): offer to save its password; several at once: the same, as a short list
     if (made.size == 1 && !Tour.on && !Store.sandbox) Store.askPassword = made[0].id
     if (made.size > 1 && !Tour.on && !Store.sandbox) Store.askPasswords = made.map { it.id }
     Store.pop()
@@ -794,7 +774,6 @@ fun PickerSheet(presetIdentity: String?) {
       val mine = q.isEmpty() && cat == "我添加的"
       val list = if (q.isNotEmpty()) (all + Presets.directory).filter { siteHit(it, q) }.distinctBy { key(it) }.take(60) else when (cat) {
         "我添加的" -> custom
-        // the first 12 most-used apps (3 rows of 4), custom apps only under 我添加的
         "常用" -> Presets.popular.take(12).mapNotNull { n -> Presets.all.firstOrNull { it.name == n } }
         else -> Presets.all.filter { Store.catOr(it.category) == cat }
       }
@@ -942,7 +921,7 @@ fun ManualAdd(initial: String, onDismiss: () -> Unit, onAdd: (String, String, St
   var d by remember { mutableStateOf("") }
   var icon by remember { mutableStateOf<String?>(null) }
   var iconMenu by remember { mutableStateOf(false) }
-  var webHits by remember { mutableStateOf(listOf<SiteHit>()) }   // official sites found online for a name we don't know
+  var webHits by remember { mutableStateOf(listOf<SiteHit>()) }
   val scope = rememberCoroutineScope()
   val ctx = androidx.compose.ui.platform.LocalContext.current
   val hap = haptics()
@@ -956,7 +935,7 @@ fun ManualAdd(initial: String, onDismiss: () -> Unit, onAdd: (String, String, St
   LaunchedEffect(nq) {
     webHits = emptyList()
     if (nq.isEmpty() || localHits.isNotEmpty() || cleanDomain(d).isNotEmpty()) return@LaunchedEffect
-    delay(600)   // a newer name cancels this one
+    delay(600)
     webHits = SiteLookup.find(n.trim())
   }
   val domainHits = if (cleanDomain(d).isNotEmpty()) emptyList() else localHits.ifEmpty { webHits }

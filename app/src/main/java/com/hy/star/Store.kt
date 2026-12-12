@@ -27,11 +27,8 @@ sealed class Route {
   data class Picker(val preset: String?) : Route()
   data object Settings : Route()
   data object Share : Route()
-  /** 分类管理 opened from the account form's 编辑分类… */
   data object Categories : Route()
-  /** 存密码 for several entries added at once */
   data class PwBatch(val ids: List<String>) : Route()
-  /** OTP：详情 / 新增 / 编辑 / 添加方式 / 从扫码或链接带入 / 导入备份 */
   data class OtpR(val id: String) : Route()
   data object NewOtp : Route()
   data class EditOtp(val id: String) : Route()
@@ -44,20 +41,16 @@ data class Entry(val key: Long, val route: Route)
 
 data class Toast(val text: String, val action: String? = null, val id: Long = System.nanoTime(), val tap: Boolean = false)
 
-/** App state. One instance, Compose reads the mutableState fields directly. */
 object Store {
   private lateinit var prefs: SharedPreferences
   private lateinit var file: File
-  /** kept for the paths that need a Context later on (导入备份 has to open the 密码 book) */
   private var appCtx: Context? = null
   val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
   var data by mutableStateOf(AtlasData())
-  /** 2.5 level 1: account values (email, number, QQ, 微信号) are masked everywhere unless turned off */
+  /** level 1: account values (email, number, QQ, 微信号) are masked everywhere unless turned off */
   var maskValues by mutableStateOf(true)
-  /** 2.5 level 2: labels and usernames are hidden too (off by default) */
   var hideNames by mutableStateOf(false)
-  /** cards whose values were revealed with the eye; forgotten when the app goes to the background */
   var revealed by mutableStateOf(setOf<String>())
   /** 操作演示: the screen shows sandbox data; nothing is saved or synced until it ends */
   var sandbox by mutableStateOf(false); private set
@@ -68,7 +61,6 @@ object Store {
   var kind by mutableStateOf("email")
   var theme by mutableStateOf("dark")
   var activeID by mutableStateOf<String?>(null)
-  /** sheet stack: the last one is on top (iOS presents a sheet over a sheet) */
   var routes by mutableStateOf(listOf<Entry>())
   private var nextKey = 0L
   private val toastState = mutableStateOf<Toast?>(null)
@@ -87,22 +79,15 @@ object Store {
   var toastAction: (() -> Unit)? = null
   var onSaved: (() -> Unit)? = null
   var ready = false; private set
-  /** nothing was saved on this device: the app starts empty and offers the sample data once */
   var firstRun = false; private set
-  /** the data file couldn't be read at launch: it was set aside and the last good copy loaded */
   var recovered = false; private set
-  /** 2.4: how many duplicate identities wait on the one-time 合并 question (0 = don't ask) */
   var mergeAsk by mutableIntStateOf(0)
-  /** a site / App was just added on its own: ask once whether to save its password on this device */
   var askPassword by mutableStateOf<String?>(null)
-  /** open the 添加密码 field as soon as this account's detail shows */
   var pwAutoEdit: String? = null
-  /** several entries were just added at once: offer to save their passwords (a short list) */
   var askPasswords by mutableStateOf<List<String>?>(null)
 
-  /** Accounts saved before 2.3.1 with no icon of their own and no bundled one (王者荣耀, 金铲铲之战 …) were
-   *  drawn with a parent site's logo or a tiny favicon. Look each name up on the App Store once and keep
-   *  the artwork of an exact-name match. A few names per launch; each name is tried only once. */
+  /** Older accounts with no icon of their own were drawn with a parent site's logo or a tiny favicon: look the
+   *  name up on the App Store once and keep an exact-name match. A few per launch; each name is tried only once. */
   fun backfillIcons() {
     if (data.demo == true) return
     scope.launch {
@@ -146,23 +131,20 @@ object Store {
         d
       },
       onFailure = {
-        // the file is there but can't be read: never start over on top of it. Set it aside and
-        // fall back to the last good copy.
+        // the file is there but can't be read: set it aside, never start over on top of it
         runCatching { File(ctx.filesDir, "atlas.unreadable-${System.currentTimeMillis() / 1000}.json").writeText(raw) }
         recovered = true
         runCatching { decodeAtlas(File(ctx.filesDir, "atlas.prev.json").readText()) }.getOrDefault(AtlasData())
       })
     remember()
-    // 2.5: sample data is marked per item. Older builds kept a device list of sample ids (and a whole-file
-    // flag): exactly the listed items get the marker, never anything else.
+    // sample data is marked per item; older builds kept a device list, whose ids get the marker
     run {
       val legacy = prefs.getStringSet(DEMO_KEY, emptySet()) ?: emptySet()
       val m = Demo.adoptLegacy(data, legacy)
       if (m !== data) { data = m; save() }
       if (legacy.isNotEmpty()) prefs.edit().remove(DEMO_KEY).apply()
     }
-    // 2.4 (atlas.prev.json above is still the untouched copy): Apple login cards become their email /
-    // phone, silently and losslessly. Duplicates are merged only after the user says yes, asked once.
+    // Apple login cards become their email / phone, silently and losslessly; duplicates merge only on a yes
     migrate24()
     if (Demo.hasReal(data) && prefs.getString("atlas.merge24", "") != "no") mergeAsk = Migrate24.dupCount(data)
     activeID = deck.firstOrNull()?.id
@@ -174,7 +156,6 @@ object Store {
   fun putHideNames(v: Boolean) { hideNames = v; prefs.edit().putBoolean("atlas.hideNames", v).apply() }
   fun isRevealed(id: String) = !maskValues || id in revealed
   fun toggleReveal(id: String) { revealed = if (id in revealed) revealed - id else revealed + id }
-  /** the app went to the background: every value is masked again */
   fun remask() { if (revealed.isNotEmpty()) revealed = emptySet() }
   fun putTheme(v: String) { theme = v; prefs.edit().putString("atlas.theme", v).apply() }
   private fun setKindPref(v: String) { kind = v; prefs.edit().putString("atlas.kind", v).apply() }
@@ -182,7 +163,6 @@ object Store {
   fun push(r: Route) { routes = routes + Entry(nextKey++, r) }
   fun pop() { routes = routes.dropLast(1) }
   fun popAll() { routes = emptyList() }
-  /** after a delete: closes every sheet that shows or edits the deleted item, not just the top one */
   fun dropRoutes(id: String) {
     routes = routes.filterNot { e -> when (val r = e.route) {
       is Route.IdentityR -> r.id == id
@@ -212,26 +192,20 @@ object Store {
   fun deleteOtp(id: String) {
     mutate("已删除") { s -> s.copy(otp = s.otp.filter { it.id != id }) }
   }
-  /** HOTP：把计数器往后推一格（复制过的那一格就不该再发出去） */
   fun bumpOtpCounter(id: String) {
     mutate(null) { s -> s.copy(otp = s.otp.map { if (it.id == id) it.copy(counter = it.counter + 1, updatedAt = nowMS()) else it }) }
   }
   fun accountsOf(id: String) = data.accounts.filter { id in it.identityIds }.sortedWith(compareBy(nameOrder) { it.name })
-  /** Every email / phone a 微信 / QQ is bound to (2.5: can be several); dangling or odd references count as none. */
+  /** Every email / phone a 微信 / QQ is bound to (can be several); dangling or odd references count as none. */
   fun bindsOf(i: Identity): List<Identity> = if (!i.isLogin) emptyList() else i.bindIds.mapNotNull { identity(it) }.filter { !it.isLogin && it.id != i.id }
-  /** the first binding (what older clients show) */
   fun viaOf(i: Identity): Identity? = bindsOf(i).firstOrNull()
-  /** 微信 / QQ cards bound to this email / phone. */
   fun loginsVia(id: String) = data.identities.filter { it.isLogin && id in it.bindIds }
-  /** Sites that log in with a 微信 / Apple card bound to this email / phone, minus the ones using it directly. */
   fun indirectAccounts(id: String): List<Pair<Identity, List<Account>>> {
     val direct = data.accounts.filter { id in it.identityIds }.map { it.id }.toSet()
     return loginsVia(id).map { l -> l to accountsOf(l.id).filter { it.id !in direct } }.filter { it.second.isNotEmpty() }
   }
 
-  /** the value as shown: masked by default (2.5 level 1) unless revealed with the eye */
   fun display(i: Identity): String = if (isRevealed(i.id)) i.value else maskValue(i)
-  /** labels and usernames: shown unless 隐藏用户名 is on (2.5 level 2) */
   fun labelText(s: String) = if (hideNames) maskName(s) else s
   fun handleText(h: String) = labelText(h)
   fun title(i: Identity) = if (i.label.isNotEmpty()) labelText(i.label) else if (i.isLogin) providerName(i.provider) else display(i)
@@ -245,15 +219,13 @@ object Store {
   }
   fun undo() { undoSnap?.let { data = it; save(); fixActive() } }
 
-  /** deletes entries with 撤销. Their saved passwords stay until the 撤销 can no longer happen, then go (unless the entry came back). */
   fun deleteAccounts(ids: List<String>, message: String = "已删除") {
     flushPw()
     val had = ids.filter { PwVault.has(it) }
     mutate(message) { s -> s.copy(accounts = s.accounts.filter { it.id !in ids }) }
     deferPw(had)
   }
-  /** 2.8: deletes an identity with 撤销; its own saved password (email / login card) goes only once 撤销 can no
-   *  longer bring the card back, exactly like deleteAccounts. */
+  /** deletes an identity with 撤销; its saved password goes once 撤销 can no longer bring the card back, like deleteAccounts. */
   fun deleteIdentity(id: String, message: String = "已删除") {
     flushPw()
     val k = PwVault.identityKey(id)
@@ -344,7 +316,7 @@ object Store {
   fun saveRestorePoint(why: String) {
     if (sandbox) return
     val d = data
-    if (d.identities.isEmpty() && d.accounts.isEmpty()) return   // nothing to lose
+    if (d.identities.isEmpty() && d.accounts.isEmpty()) return
     runCatching { File(file.parentFile, "atlas.restore.json").writeText(encodeAtlas(d)) }.onSuccess {
       restoreWhy = why; restoreAt = System.currentTimeMillis()
       prefs.edit().putString("atlas.restoreWhy", why).putLong("atlas.restoreAt", restoreAt).apply()
@@ -371,7 +343,6 @@ object Store {
     setKind(kind)
   }
 
-  /** the silent part of the 2.4 migration; safe to run any time (idempotent) */
   fun migrate24() {
     val fixed = Migrate24.autoFix(data)
     if (fixed === data) return
@@ -390,12 +361,10 @@ object Store {
     mergeAsk = 0
     prefs.edit().putString("atlas.merge24", "no").apply()
   }
-  /** The identity already holding this value (other than [except]), if any. */
   fun existing(type: String, provider: String?, value: String, except: String? = null): Identity? {
     val k = idKey(type, provider, value) ?: return null
     return data.identities.firstOrNull { it.id != except && idKey(it) == k }
   }
-  /** The identity with this value, or a new one (reuse first: no value is ever typed in twice). Returns its id and whether it existed. */
   fun ensureIdentity(type: String, value: String, provider: String? = null, via: String? = null): Pair<String, Boolean> =
     ensureIdentity(type, value, provider, listOfNotNull(via))
   fun ensureIdentity(type: String, value: String, provider: String?, binds: List<String>): Pair<String, Boolean> {
@@ -411,7 +380,6 @@ object Store {
   }
   private fun fixActive() { if (active == null || deck.none { it.id == activeID }) activeID = deck.firstOrNull()?.id ?: "add" }
 
-  /** 小提示: at most once a week, the card that hasn't had a new site in two weeks or more */
   fun nudge() {
     val now = nowMS(); val day = 86_400_000.0
     if (firstRun || recovered || sandbox || !Demo.hasReal(data) || now - prefs.getFloat("atlas.nudgeAtDays", 0f).toDouble() * day < 7 * day) return
@@ -454,7 +422,6 @@ object Store {
     }
   }
 
-  /** 2.6: a plain line (no button) that does something when tapped; swipe it up to dismiss */
   fun tip(text: String, fn: () -> Unit) {
     toastAction = fn
     val t = Toast(text, tap = true)
@@ -509,18 +476,14 @@ object Store {
   }
   // MARK: categories: add, rename, delete, reorder (every change saved right away, with 撤销)
 
-  /** every category, in the user's order (其他 last) */
   val cats: List<String> get() = catList(data)
-  /** a preset / App Store / sample category that isn't in the list (deleted or renamed) becomes 其他 */
   fun catOr(c: String): String = if (c in cats) c else OTHER_CAT
-  /** renames made this session, so an open form follows its category to the new name */
   private val catRenames = HashMap<String, String>()
   fun catFollow(c: String): String {
     var x = c
     repeat(20) { catRenames[x]?.let { x = it } }
     return catOr(x)
   }
-  /** null when added, else why not */
   fun addCategory(raw: String): String? {
     val name = raw.trim(); val list = cats
     catProblem(name, list)?.let { return it }
@@ -532,7 +495,6 @@ object Store {
     if (from == OTHER_CAT || name == from) return null
     catProblem(name, list, from)?.let { return it }
     catRenames[from] = name; catRenames.remove(name)
-    // apps typed in by hand remember their category too
     val saved = savedCustom()
     if (saved.any { it.getOrNull(2) == from }) {
       prefs.edit().putString("atlas.custom", JSON.encodeToString(saved.map { t -> if (t.getOrNull(2) == from) t.toMutableList().also { it[2] = name } else t })).apply()
@@ -550,12 +512,10 @@ object Store {
       d.copy(categories = list.filter { it != c }, accounts = d.accounts.map { if (it.category == c) it.copy(category = OTHER_CAT) else it })
     }
   }
-  /** the new order of everything but 其他 (it stays last) */
   fun reorderCategories(order: List<String>) {
     mutate(null) { it.copy(categories = order.filter { c -> c != OTHER_CAT } + OTHER_CAT) }
   }
 
-  /** "从列表移除": drop it from the saved list and hide it, accounts stay as they are. */
   fun removeApp(name: String) {
     val k = name.trim().lowercase()
     val saved = savedCustom().filter { it.firstOrNull()?.trim()?.lowercase() != k }
@@ -569,9 +529,7 @@ object Store {
   fun backupOtpCount(text: String): Int? = backupOtpCountOf(text)
   /** null when the file has no `pw` section: 密码 are then left alone */
   fun backupPwCount(text: String): Int? = backupPwCountOf(text)
-  /** the ids in a backup's `pw` section, already decoded (null when the file has no such section) */
   fun backupPw(text: String): Map<String, PwItem>? = backupPwOf(text)
-  /** a backup file, read but not applied (null when it isn't one) */
   fun readBackup(text: String): AtlasData? {
     val raw = runCatching { JSON.parseToJsonElement(text) as? kotlinx.serialization.json.JsonObject }.getOrNull() ?: return null
     if (raw["identities"] !is kotlinx.serialization.json.JsonArray || raw["accounts"] !is kotlinx.serialization.json.JsonArray) return null
@@ -580,11 +538,10 @@ object Store {
   fun importBackup(text: String): Boolean {
     val b = readBackup(text) ?: return false
     saveRestorePoint("import")   // the data it replaces can always be brought back from 设置
-    // a backup without a list (older versions) keeps the categories you have
-    // a backup without `otp` (web / iOS / older Android) keeps the 验证码 on this device
+    // a backup without a list (older versions) keeps the categories you have; one without `otp` keeps the 验证码
     val otps = backupOtpCount(text)
-    // 密码 come back into the sealed book, not into the Keystore: importing must not ask for a check per password,
-    // and PwVault.open moves each one into the Keystore the first time it is viewed (same path as 跨设备同步)
+    // 密码 come back into the sealed book, not the Keystore: PwVault.open moves each one into the Keystore the first
+    // time it is viewed (same path as 跨设备同步)
     val pws = backupPwOf(text)
     appCtx?.let { PwSync.init(it) }
     val pwN = pws?.let { if (it.isEmpty()) 0 else PwSync.importItems(it) } ?: 0
@@ -600,12 +557,10 @@ object Store {
     return true
   }
 
-  // 2.5 sample data: every sample item carries demo: true; it is only ever added next to what is there,
-  // and 「清除示例数据」 removes exactly the marked items. Older builds' device id list is converted at launch.
+  // sample data: every sample item carries demo: true, is only added next to what is there, and 「清除示例数据」 removes exactly the marked items
   private const val DEMO_KEY = "atlas.demoIds"
   fun demoIds(): Set<String> = Demo.ids(data)
   val hasDemo: Boolean get() = Demo.has(data)
-  /** 载入示例 is offered only while there is nothing of the user's own */
   val canLoadDemo: Boolean get() = !sandbox && !Sync.on && !Demo.hasReal(data) && !Demo.has(data)
 
   fun loadDemo() {
@@ -619,7 +574,6 @@ object Store {
     mutate("已清除示例数据") { Demo.clear(it) }
     setKind(kind)
   }
-  /** CI screenshots start from the sample data */
   fun seedDemo() {
     if (!firstRun) return
     firstRun = false
@@ -654,15 +608,9 @@ object Store {
   }
 }
 
-/**
- * 导出备份 (2.10 / 2.11): the plain JSON the file picker saves; BackupCrypto encrypts it when 「设置密码加密」 is on.
- * Same shape as the web app / iOS (app + version + exportedAt + identities + accounts + categories), plus two
- * sections the user ticks separately, at the same level:
- *   `otp`  验证码 (a secret, enough to generate codes)            — written whenever [includeOtp]
- *   `pw`   密码   ({id: {p, u}}, enough to log in somewhere)       — written when [pw] has anything in it
- * A section that is absent means "this file says nothing about it": importBackup then leaves this device's own
- * 验证码 / 密码 alone (that is how web / iOS / older Android backups are treated).
- */
+/** 导出备份: the plain JSON the file picker saves; BackupCrypto encrypts it when 「设置密码加密」 is on. Envelope as in web / iOS (app +
+ *  version + exportedAt + identities + accounts + categories), plus `otp` 验证码 (whenever [includeOtp]) and `pw` 密码 ({id: {p, u}}) at the
+ *  same level. An absent section means "this file says nothing about it": importBackup leaves this device's own 验证码 / 密码 alone. */
 fun backupJSONOf(d: AtlasData, includeOtp: Boolean = true, pw: Map<String, PwItem>? = null): String {
   val o = kotlinx.serialization.json.buildJsonObject {
     put("app", kotlinx.serialization.json.JsonPrimitive("atlas"))
@@ -677,17 +625,14 @@ fun backupJSONOf(d: AtlasData, includeOtp: Boolean = true, pw: Map<String, PwIte
   return kotlinx.serialization.json.Json { prettyPrint = true }.encodeToString(kotlinx.serialization.json.JsonObject.serializer(), o)
 }
 
-/** how many 验证码 a backup file carries; null when the file has no `otp` key (web / iOS / older Android) */
 fun backupOtpCountOf(text: String): Int? = runCatching {
   (JSON.parseToJsonElement(text) as? kotlinx.serialization.json.JsonObject)?.get("otp")
 }.getOrNull().let { el -> (el as? kotlinx.serialization.json.JsonArray)?.size }
 
-/** how many 密码 a backup file carries; null when the file has no `pw` key */
 fun backupPwCountOf(text: String): Int? = runCatching {
   (JSON.parseToJsonElement(text) as? kotlinx.serialization.json.JsonObject)?.get("pw")
 }.getOrNull().let { el -> (el as? kotlinx.serialization.json.JsonObject)?.size }
 
-/** the `pw` section decoded; null when the file has none (or it is not the shape we write) */
 fun backupPwOf(text: String): Map<String, PwItem>? = runCatching {
   (JSON.parseToJsonElement(text) as? kotlinx.serialization.json.JsonObject)?.get("pw")
 }.getOrNull()?.let { el -> PwSync.decodeItems(el) }

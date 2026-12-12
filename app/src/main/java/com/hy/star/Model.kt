@@ -19,8 +19,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlin.math.roundToLong
 
-// Same JSON shape as the web app and the iOS app, so backups and sync interoperate.
-// Pure Kotlin (no Android imports) so it can be unit tested on the JVM.
+// Same JSON shape as the web app / iOS app, so backups and sync interoperate; pure Kotlin, unit-tested on the JVM.
 
 /** Millisecond timestamps: written as plain integers when whole (like JS / Swift do), never 1.7E12. */
 @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
@@ -50,37 +49,30 @@ data class Identity(
   @Serializable(with = MsSerializer::class) val order: Double? = null,
   /** Phone only: an eSIM (no physical card). Written only when true; key omitted otherwise. */
   val esim: Boolean? = null,
-  /** Login only: "wechat" | "qq" | "facebook" ("apple" only in data older than 2.4, converted on load). Key omitted for email / phone. */
+  /** Login only: "wechat" | "qq" | "facebook" ("apple" only in older data, converted on load). Key omitted for email / phone. */
   val provider: String? = null,
   /** Login only: id of the email / phone identity this login is bound to. Key omitted when empty. */
   val via: String? = null,
-  /** Email / phone: this address or number is also an Apple ID (2.4). Written only when true. */
+  /** Email / phone: this address or number is also an Apple ID. Written only when true. */
   val apple: Boolean? = null,
-  /** 2.5, login only: every email / phone it is bound to when there is more than one (via stays the first,
-   *  for older clients). Read as the union of via and vias. Key omitted when there is at most one. */
+  /** Login only: every email / phone it is bound to when there is more than one (via stays the first, for older clients). Read as the union of via and vias; key omitted when there is at most one. */
   val vias: List<String>? = null,
-  /** 2.5: part of the sample data (「清除示例数据」 removes exactly these). Written only when true. */
+  /** Part of the sample data (「清除示例数据」 removes exactly these). Written only when true. */
   val demo: Boolean? = null,
-  /** Card background (docs/card-backgrounds.md): id of an official picture that ships with the app (OfficialBackgrounds).
-   *  Written only when set; at most one of bg / pic is set. Builds before this drop the key when they rewrite a card. */
+  /** Card background (docs/card-backgrounds.md): id of an official picture that ships with the app. Written only when set; at most one of bg / pic is set. */
   val bg: String? = null,
-  /** The user's own picture: first 32 hex of SHA-256 of its JPEG (CardPics). The picture itself stays on the device
-   *  (WebDAV carries it encrypted); a card whose picture isn't here shows bg / the colour. Written only when set. */
+  /** The user's own picture: first 32 hex of SHA-256 of its JPEG (CardPics); the picture itself stays on the device (WebDAV carries it encrypted). Written only when set. */
   val pic: String? = null,
-  /** 2.8, phone only: the carrier the user picked (携号转网 etc.). null / blank = worked out from the number.
-   *  Written only when set. Builds before 2.8 drop the key when they rewrite this card. */
+  /** Phone only: the carrier the user picked (携号转网 etc.); null / blank = worked out from the number. Written only when set. */
   @SerialName("carrier") val carrierName: String? = null,
 ) {
-  /** phone: what the card shows as the carrier, the user's pick first, else from the number */
   val carrierShown: String get() = carrierName?.trim()?.takeIf { it.isNotEmpty() } ?: carrier(value)
-  /** 2.5: every email / phone id this 微信 / QQ is bound to, via first (union of via and vias, no repeats) */
   val bindIds: List<String> get() {
     val out = ArrayList<String>()
     via?.takeIf { it.isNotEmpty() }?.let { out += it }
     vias?.forEach { if (it.isNotEmpty() && it !in out) out += it }
     return out
   }
-  /** the same identity bound to exactly these ids: via = the first, vias only when there are two or more */
   fun withBinds(ids: List<String>): Identity {
     val u = ids.filter { it.isNotEmpty() && it != id }.distinct()
     return copy(via = u.firstOrNull(), vias = if (u.size > 1) u else null)
@@ -91,18 +83,15 @@ data class Identity(
   val isLogin get() = type == "login"
   /** a pre-2.4 Apple login card (converted to its email / phone on load) */
   val isApple get() = isLogin && provider == "apple"
-  /** 2.4: an email / phone that is also an Apple ID */
   val isAppleID get() = !isLogin && apple == true
   val isQQ get() = isLogin && provider == "qq"
   val isFacebook get() = isLogin && provider == "facebook"
-  /** 微信, and any login whose provider this build doesn't know (as before) */
   val isWechat get() = isLogin && !isApple && !isQQ && !isFacebook
 }
 
 // MARK: 2.4 — one identity per email / phone; Apple ID is a flag on it (mirrors app.js / Model.swift)
 
 fun normEmail(v: String) = v.trim().lowercase()
-/** A Facebook value that is a phone number or numeric ID (digits, spaces, + - ( )). */
 fun digitsy(v: String): Boolean { val t = v.trim(); return t.isNotEmpty() && t.any { it.isDigit() } && t.all { it.isDigit() || it in " +-()" } }
 fun normPhone(v: String): String {
   var d = v.filter { it in '0'..'9' }
@@ -128,9 +117,7 @@ fun idKey(type: String, provider: String?, value: String): String? {
 fun idKey(i: Identity) = idKey(i.type, i.provider, i.value)
 
 object Migrate24 {
-  /** Silent, lossless fix-ups (ids kept): an Apple login card becomes the email / phone it is, flagged
-   *  apple (its via stays in the JSON, unused); a QQ card whose QQ is an email you already have points at
-   *  that email. Returns the same instance when nothing changed. */
+  /** Silent, lossless fix-ups (ids kept): an Apple login card becomes the email / phone it is, flagged apple; a QQ card whose QQ is an email you already have binds to that email. Same instance when nothing changed. */
   fun autoFix(d: AtlasData): AtlasData {
     var changed = false
     var ids = d.identities.map { i ->
@@ -144,15 +131,13 @@ object Migrate24 {
     }
     return if (changed) d.copy(identities = ids) else d
   }
-  /** Groups of identity ids that are the same email / phone / 微信 / QQ; the first (oldest) is kept. */
   fun groups(d: AtlasData): List<List<String>> {
     val by = LinkedHashMap<String, MutableList<String>>()
     for (i in d.identities) { val k = idKey(i) ?: continue; by.getOrPut(k) { ArrayList() }.add(i.id) }
     return by.values.filter { it.size > 1 }
   }
   fun dupCount(d: AtlasData) = groups(d).sumOf { it.size - 1 }
-  /** Merges every group into its first identity: label, notes and flags carry over, every account and
-   *  binding is repointed. Removed ids become tombstones when Store.save() stamps the change. */
+  /** Merges every group into its first identity: label, notes and flags carry over, every account and binding is repointed. Removed ids become tombstones when Store.save() stamps the change. */
   fun merge(d: AtlasData): Pair<AtlasData, Int> {
     val to = HashMap<String, String>()
     val byId = d.identities.associateBy { it.id }.toMutableMap()
@@ -192,7 +177,6 @@ fun bindTag(v: Identity): String {
   val parts = v.value.split("@", limit = 2)
   return parts[0].take(2) + "•••" + (if (parts.size > 1) "@" + parts[1] else "")
 }
-/** 2.5 map / picker tag of every binding: the first one, then "+1" for each more */
 fun bindTags(binds: List<Identity>): String {
   val first = binds.firstOrNull()?.let { bindTag(it) }.orEmpty()
   if (first.isEmpty()) return ""
@@ -212,9 +196,7 @@ fun maskValue(i: Identity): String {
   val digits = v.filter { it.isDigit() }
   return if (digits.length > 7) "••• •••• " + digits.takeLast(4) else if (digits.length >= 4) "•••" + digits.takeLast(2) else "••••"
 }
-/** A label or username with all but its first character hidden. */
 fun maskName(s: String): String = if (s.isEmpty()) s else s.take(1) + "•••"
-/** what kind of identity this is, in words */
 fun kindName(i: Identity): String = if (i.isLogin) providerName(i.provider) else if (i.isPhone) "手机号" else "邮箱"
 
 // MARK: 2.5 sample data: marked per item, added next to real data, removed by marker only
@@ -222,10 +204,8 @@ fun kindName(i: Identity): String = if (i.isLogin) providerName(i.provider) else
 object Demo {
   fun ids(d: AtlasData): Set<String> = (d.identities.filter { it.isDemo }.map { it.id } + d.accounts.filter { it.demo == true }.map { it.id }).toSet()
   fun has(d: AtlasData) = d.identities.any { it.isDemo } || d.accounts.any { it.demo == true }
-  /** anything the user made themselves */
   fun hasReal(d: AtlasData) = d.identities.any { !it.isDemo } || d.accounts.any { it.demo != true }
-  /** Older builds kept the sample ids in a device list (and a whole-file flag). Mark exactly the items in
-   *  that list; nothing else is ever treated as sample data. Same instance when nothing changed. */
+  /** Legacy device id list (older builds): mark exactly those items, nothing else is ever sample data. Same instance when nothing changed. */
   fun adoptLegacy(d: AtlasData, list: Set<String>): AtlasData {
     if (list.isEmpty() && d.demo == null) return d
     var changed = d.demo != null
@@ -233,7 +213,6 @@ object Demo {
     val accs = d.accounts.map { if (it.id in list && it.demo != true) { changed = true; it.copy(demo = true) } else it }
     return if (changed) d.copy(identities = ids, accounts = accs, demo = null) else d
   }
-  /** Adds the sample next to what is there; never replaces or edits a real item. */
   fun add(d: AtlasData, sample: AtlasData): AtlasData {
     val have = (d.identities.map { it.id } + d.accounts.map { it.id }).toSet()
     return d.copy(
@@ -242,7 +221,6 @@ object Demo {
       demo = null,
     )
   }
-  /** Removes only marked items; real items just lose their links to them. */
   fun clear(d: AtlasData): AtlasData {
     val gone = ids(d)
     if (gone.isEmpty()) return d
@@ -268,26 +246,20 @@ fun idValueError(kind: String, value: String): String? {
 
 // MARK: card backgrounds (docs/card-backgrounds.md) — mirrors app.js picId
 
-/** An own picture's id: the first 32 lowercase hex chars of SHA-256 of its stored JPEG bytes. Same picture, same id,
- *  on every device, so two cards share one file and a synced id finds its file on the server. */
+/** An own picture's id: first 32 lowercase hex of SHA-256 of its JPEG bytes, so the same picture has the same id on every device and a synced id finds its file on the server. */
 fun picId(jpeg: ByteArray): String =
   java.security.MessageDigest.getInstance("SHA-256").digest(jpeg).joinToString("") { "%02x".format(it) }.take(32)
 /** only ids that look like picId output are ever used as file names (a synced value could be anything) */
 fun validPicId(id: String?): Boolean = id != null && id.length == 32 && id.all { it in '0'..'9' || it in 'a'..'f' }
-/** every own picture the cards point at */
 fun picIds(d: AtlasData): Set<String> = d.identities.mapNotNull { it.pic?.takeIf(::validPicId) }.toSet()
 
-/** Identity kinds in wallet order. */
 val KINDS = listOf("email", "phone", "login")
 fun kindRank(t: String) = KINDS.indexOf(t).let { if (it < 0) KINDS.size else it }
 
 fun providerName(p: String?) = when (p) { "apple" -> "Apple 账户"; "qq" -> "QQ"; "facebook" -> "Facebook"; else -> "微信" }   // apple: pre-2.4 data only
 fun providerColor(p: String?) = when (p) { "apple" -> "#1d1d1f"; "qq" -> "#12b7f5"; "facebook" -> "#1877f2"; else -> "#07c160" }
-/** The login cards you can make, in picker order. */
 val LOGIN_PROVIDERS = listOf("wechat", "qq", "facebook")
-/** The login cards' group name: 微信 / QQ, or 社交账号 once there is a Facebook card (mirrors app.js lgGroup). */
 fun loginGroupName(d: AtlasData) = if (d.identities.any { it.isFacebook }) "社交账号" else "微信 / QQ"
-/** A QQ / Facebook whose value is an email (Facebook: or phone) you already have is bound to it, without typing it twice. */
 fun autoBinds(d: AtlasData, provider: String?, value: String): List<String> {
   val v = value.trim(); val out = ArrayList<String>()
   if ((provider == "qq" || provider == "facebook") && v.contains('@'))
@@ -326,14 +298,13 @@ data class Account(
   @Serializable(with = MsSerializer::class) val updatedAt: Double? = null,
   /** Custom / App Store icon: data:image/png|jpeg;base64 URL of a square image (<= 128 px). Omitted when absent. */
   val icon: String? = null,
-  /** 2.5: part of the sample data. Written only when true. */
+  /** Part of the sample data. Written only when true. */
   val demo: Boolean? = null,
   /** fields from newer clients, written back untouched (AccountSerializer) */
   @kotlinx.serialization.Transient val extra: Map<String, JsonElement> = emptyMap(),
 )
 
-/** Account with unknown keys kept: a newer client's fields come back in [Account.extra] and are written out
- *  again, so this build never drops them when it rewrites an account (like Model.swift's extra). */
+/** Account with unknown keys kept: a newer client's fields come back in [Account.extra] and are written out again, so this build never drops them. */
 object AccountSerializer : KSerializer<Account> {
   private val base = Account.serializer()
   override val descriptor = base.descriptor
@@ -359,16 +330,12 @@ data class AtlasData(
   val accounts: List<@Serializable(with = AccountSerializer::class) Account> = emptyList(),
   val deleted: Map<String, @Serializable(with = MsSerializer::class) Double> = emptyMap(),
   val demo: Boolean? = null,
-  /** the user's categories in order; null = DEFAULT_CATS. One value with one stamp: sync takes the side
-   *  whose list changed last. Older builds drop both keys (their list is just the defaults). */
+  /** the user's categories in order; null = DEFAULT_CATS. One value with one stamp: sync takes the side whose list changed last. They are separate keys, so older builds drop both. */
   val categories: List<String>? = null,
   @Serializable(with = MsSerializer::class) val categoriesAt: Double? = null,
   /** 动态口令（TOTP / HOTP / Steam / Yandex / mOTP）。老版本客户端与 web / iOS 会忽略这个键。 */
   val otp: List<OtpAccount> = emptyList(),
-  /** 验证码专属墓碑：id -> 删除时间。
-   *  单独一张表，是因为 `deleted` 里混着身份和站点两种 id，事后分不出哪些墓碑属于验证码
-   *  （以前靠「这个同步空间出现过的 id」去猜，猜不到的旧墓碑就会让已删的验证码复活）。
-   *  现在归属在 Store.save() 写墓碑的那一刻就确定了。web / iOS 不认识这个键，也不需要认识——验证码不进 atlas.enc.json。 */
+  /** 验证码专属墓碑：id -> 删除时间。`deleted` 里身份和站点的 id 混着，分不出墓碑归属，所以单独一张表；归属在 Store.save() 写墓碑时确定。web / iOS 忽略这个键——验证码不进 atlas.enc.json。 */
   val otpDeleted: Map<String, @Serializable(with = MsSerializer::class) Double> = emptyMap(),
 )
 
@@ -380,7 +347,6 @@ val JSON = Json {
   isLenient = true
 }
 
-/** Whole-file decode first; if one damaged entry breaks it, decode entry by entry and skip only that one. */
 private fun decodeLossy(text: String): AtlasData = runCatching { JSON.decodeFromString(AtlasData.serializer(), text) }.getOrElse { e ->
   val o = runCatching { JSON.parseToJsonElement(text) as? kotlinx.serialization.json.JsonObject }.getOrNull() ?: throw e
   fun <T> list(key: String, ser: KSerializer<T>): List<T> =
@@ -431,15 +397,13 @@ fun newID(): String {
 }
 fun nowMS(): Double = System.currentTimeMillis().toDouble()
 
-// categories are the user's own: the ordered list lives in the synced data (AtlasData.categories, null = these).
-// 其他 is always there and always last; it can't be renamed or deleted.
+// categories are the user's own: the ordered list lives in the synced data (AtlasData.categories, null = these); 其他 is always there and last, and can't be renamed or deleted.
 val DEFAULT_CATS = listOf("社交", "购物", "支付金融", "开发", "AI", "娱乐", "游戏", "出行", "生活", "工具", "加密", "其他")
 const val OTHER_CAT = "其他"
 const val CAT_MAX = 8
 val CAT_RESERVED = setOf("全部", "常用", "我添加的")
 
-/** In order: the saved list (or the defaults), then any category an account still uses that isn't in it
- *  (renamed on another device, an older client), so nothing disappears; 其他 always last. */
+/** In order: the saved list (or the defaults), then any category an account still uses but the list lacks (renamed elsewhere, an older client); 其他 always last. */
 fun catList(d: AtlasData): List<String> {
   val out = ArrayList<String>()
   val base = d.categories?.takeIf { it.isNotEmpty() } ?: DEFAULT_CATS
@@ -447,7 +411,6 @@ fun catList(d: AtlasData): List<String> {
   val extra = d.accounts.map { it.category }.filter { it.isNotEmpty() && it != OTHER_CAT && it !in out }.toSortedSet()
   return out + extra + OTHER_CAT
 }
-/** why a (trimmed) name can't be a category, null when it can */
 fun catProblem(name: String, list: List<String>, except: String? = null): String? = when {
   name.isEmpty() -> "分类名不能为空"
   name.codePointCount(0, name.length) > CAT_MAX -> "分类名最多 $CAT_MAX 个字"
@@ -458,24 +421,19 @@ fun catProblem(name: String, list: List<String>, except: String? = null): String
 
 data class Preset(val name: String, val domain: String, val category: String, val color: String, val aliases: String = "")
 
-/** search match: name or domain contains the (lowercased) query, or one of the aliases starts with it */
 fun siteHit(p: Preset, q: String): Boolean =
   p.name.lowercase().contains(q) || (p.domain.isNotEmpty() && p.domain.contains(q)) || (p.aliases.isNotEmpty() && (" " + p.aliases).contains(" $q"))
 
-/** category of a hand-added app: from the presets, else the site directory, else 其他 */
 fun categoryFor(name: String, domain: String): String {
   val d = cleanDomain(domain)
   return presetFor(name, domain)?.category
     ?: Presets.directory.firstOrNull { (d.isNotEmpty() && it.domain == d) || it.name.lowercase() == name.lowercase() }?.category ?: "其他"
 }
 
-/** An app the user added by hand (or has an account for) and its own icon, if any. */
 data class CustomApp(val preset: Preset, val icon: String?)
 
-/**
- * The picker's "我添加的" list: the saved hand-added apps (atlas.custom rows [name, domain, category, color, icon]),
- * then apps that have accounts, newest first. Presets and names the user removed (atlas.custom.hidden) are left out.
- */
+/** The picker's "我添加的" list: saved hand-added apps (atlas.custom rows [name, domain, category, color, icon]), then
+ *  apps that have accounts, newest first. Presets and names the user removed (atlas.custom.hidden) are left out. */
 fun mergeCustomApps(saved: List<List<String>>, accounts: List<Account>, hidden: Set<String>, isPreset: (String) -> Boolean): List<CustomApp> {
   val out = ArrayList<CustomApp>(); val seen = HashSet<String>()
   val rows = saved.map { it to it.getOrNull(4) } + accounts.reversed().map { listOf(it.name, it.domain, it.category) to it.icon }
@@ -497,9 +455,7 @@ fun cleanDomain(d: String): String {
 
 fun presetFor(name: String, domain: String): Preset? = presetMatch(name, domain, byName = true)
 
-/** The built-in app an account is. Exact domain first, then (byName) the name, then a parent domain,
- *  the longest one, and only when the names agree too: 王者荣耀 on pvp.qq.com is not QQ, and
- *  企业微信 on work.weixin.qq.com is not 微信. */
+/** The built-in app an account is: exact domain, then (byName) the name, then the longest parent domain, and only when the names agree too: 王者荣耀 on pvp.qq.com is not QQ, 企业微信 on work.weixin.qq.com is not 微信. */
 fun presetMatch(name: String, domain: String, byName: Boolean): Preset? {
   val d = cleanDomain(domain)
   fun norm(s: String) = s.lowercase().filter { !it.isWhitespace() }
@@ -510,20 +466,17 @@ fun presetMatch(name: String, domain: String, byName: Boolean): Preset? {
   return Presets.all.filter { d.endsWith("." + it.domain) && n.contains(norm(it.name)) }.maxByOrNull { it.domain.length }
 }
 
-/** 运营商 choices on the phone form (2.8); anything else the user types is 自定义 */
 val CARRIER_CHOICES = listOf("中国移动", "中国联通", "中国电信", "中国广电")
 
-/** ITU country calling codes of two digits (1 and 7 are the one-digit ones; every other code has three digits) */
+/** ITU codes of two digits (1 and 7 are the one-digit ones; every other code has three digits) */
 private val twoDigitCC = setOf("20","27","30","31","32","33","34","36","39","40","41","43","44","45","46","47","48","49","51","52","53","54","55","56","57","58","60","61","62","63","64","65","66","81","82","84","86","90","91","92","93","94","95","98")
-/** the calling code at the start of the digits after "+" / "00" */
 fun callingCode(d: String): String {
   val f = d.firstOrNull() ?: return ""
   if (f == '1' || f == '7') return f.toString()
   return if (d.take(2) in twoDigitCC) d.take(2) else d.take(3)
 }
 
-/** Mainland China carrier from the number prefix. A number written with "+" / "00" and a code other than 86 is
- *  never looked up in the mainland table ("+1 310 555 1234" is "+1", not 中国联通). */
+/** Mainland China carrier from the number prefix; "+" / "00" with a code other than 86 is never looked up in the mainland table ("+1 310 555 1234" is "+1", not 中国联通). */
 fun carrier(v: String): String {
   val t = v.trim()
   var d = t.filter { it in '0'..'9' }
@@ -561,22 +514,17 @@ data class AppHit(
   val trackContentRating: String? = null,
   val advisories: List<String> = emptyList(),
 ) {
-  /** 18+ / sexual content: never shown in search (see [isAdultApp]) */
   val adult: Boolean get() = isAdultApp(trackName, primaryGenreName, genres, contentAdvisoryRating, trackContentRating, advisories)
-  /** "支付宝-你的AI生活伙伴" -> "支付宝"; only when what is left before the dash is >= 2 chars. */
   val name: String get() = appStoreName(trackName)
   val domain: String get() = sellerUrl?.let { cleanDomain(it) } ?: ""
   val category: String get() = appStoreCategory(primaryGenreName, genres, genreIds)
-  /** big artwork to download for the stored icon */
   val artwork: String? get() = artworkUrl512?.takeIf { it.isNotBlank() } ?: artworkUrl100?.replace("100x100", "256x256")
 }
 
 fun appStoreURL(term: String): String =
   "https://itunes.apple.com/search?term=" + java.net.URLEncoder.encode(term.trim(), "UTF-8") + "&country=cn&entity=software&limit=10&explicit=No"
 
-/** 2.5: adult apps never show up in App Store search. An 18+ rating, a frequent / intense (or graphic)
- *  sexual-content or nudity advisory, or an adult word in the name or genre. Mild advisories (common on
- *  social apps and games) are fine. Mirrors app.js / AppStore.swift. */
+/** Adult apps never show up in App Store search: an 18+ rating, a frequent / intense sexual-content or nudity advisory, or an adult word in the name or genre. Mild advisories are fine. */
 private val ADULT_WORDS = Regex("""\b(sex|sexy|porn|porno|nsfw|hentai|adult|xxx|nude|nudes|onlyfans|camgirl|hookup)\b|18\s*\+|18禁|性爱|色情|约炮|裸聊|福利姬|情色|黄片|一夜情|成年人|av女优|成人(?!教育|高考|自考|学历|英语|本科|大学|学习)""", RegexOption.IGNORE_CASE)
 private val SEXUAL = Regex("""sexual|nudity|性内容|性相关|裸露|色情""", RegexOption.IGNORE_CASE)
 private val STRONG = Regex("""\b(frequent|intense|graphic)\b|频繁|强烈|极端|大量""", RegexOption.IGNORE_CASE)
@@ -627,7 +575,6 @@ fun parseAppStore(text: String): List<AppHit> = runCatching {
   }.filter { !it.adult }
 }.getOrDefault(emptyList())
 
-/** Natural, locale-aware-ish name order (like localizedStandardCompare). */
 val nameOrder: Comparator<String> = run {
   val c = java.text.Collator.getInstance(java.util.Locale.CHINA)
   Comparator { a, b -> c.compare(a, b) }
@@ -663,12 +610,10 @@ object Merge {
     accs = accs.map { it.copy(identityIds = it.identityIds.filter { x -> x in idSet }) }
     otps = otps.withIndex().sortedWith(compareBy({ it.value.order ?: 1e9 }, { it.index.toDouble() })).map { it.value }
     val old = now - 90 * 86_400_000.0
-    // the category list is one value: the side that changed it last wins (a tie takes the larger text, so
-    // both sides agree). Categories still used by an account but missing from it are shown at the end.
+    // the category list is one value: the side that changed it last wins (a tie takes the larger text, so both sides agree)
     val ca = a.categoriesAt ?: 0.0; val cb = b.categoriesAt ?: 0.0
     val w = if (ca > cb) a else if (cb > ca) b else if ((a.categories ?: emptyList()).joinToString("\n") >= (b.categories ?: emptyList()).joinToString("\n")) a else b
     return AtlasData(identities = ids, accounts = accs, deleted = del.filterValues { it >= old }, categories = w.categories, categoriesAt = w.categoriesAt, otp = otps, otpDeleted = otpDel.filterValues { it >= old })
   }
-  /** Signature used to decide whether anything changed (order-sensitive like the iOS one). */
   fun sig(d: AtlasData): String = encodeAtlas(AtlasData(d.identities, d.accounts, d.deleted.toSortedMap(), categories = d.categories, categoriesAt = d.categoriesAt, otp = d.otp, otpDeleted = d.otpDeleted.toSortedMap()))
 }

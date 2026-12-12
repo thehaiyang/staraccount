@@ -21,17 +21,15 @@ import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToInt
 
-// Card backgrounds (docs/card-backgrounds.md): a wallet card can wear a picture instead of its colour.
-// identity.bg = an official picture (ships in the APK), identity.pic = the user's own picture by content id.
-// Only the big wallet card face shows the picture. Everything outside it that is derived from the card colour (glow,
-// shadows, chips, ticks, small cards, map threads, the form tint) follows the cover via CardTints (2.8).
+// Card backgrounds (docs/card-backgrounds.md): a wallet card can wear a picture instead of its colour. identity.bg = an official
+// picture (ships in the APK), identity.pic = the user's own picture by content id. Only the big card face shows it; everything derived
+// from the card colour (glow, shadows, chips, ticks, small cards, map threads, the form tint) follows the cover via CardTints.
 
 /** An official background: the repo root backgrounds/<id>.jpg, packaged as assets/backgrounds/<id>.jpg (build.gradle.kts). */
 data class OfficialBg(val id: String, val name: String) { val asset get() = "backgrounds/$id.jpg" }
 
 object OfficialBackgrounds {
-  /** Same ids, order and names as BGS in app.js and Backgrounds.swift. Empty: no official pictures are shipped,
-   *  users pick their own. Ids b1–b3 are retired, never reuse them. */
+  /** Same ids, order and names as BGS in app.js and Backgrounds.swift. Empty: no official pictures are shipped. Ids b1–b3 are retired, never reuse them. */
   val all: List<OfficialBg> = emptyList()
   fun byId(id: String?): OfficialBg? = id?.let { k -> all.firstOrNull { it.id == k } }
 }
@@ -43,13 +41,10 @@ object CardPics {
   const val QUALITY = 82
   private var dir: File? = null
   private var app: Context? = null
-  /** ids whose file is on this device. Compose state, so a card redraws when sync brings its picture down. */
   private val here = mutableStateMapOf<String, Boolean>()
-  /** decoded pictures by key ("pic:<id>" / "bg:<id>"), so swiping the deck never decodes a JPEG twice */
   private val cache = ConcurrentHashMap<String, ImageBitmap>()
 
-  /** At launch: learn which pictures are here and delete the ones no card points at any more. Not at delete time,
-   *  so 撤销 still finds its picture; a picked-then-cancelled picture goes the same way. */
+  /** At launch: learn which pictures are here and delete the ones no card points at any more — not at delete time, so 撤销 still finds its picture. */
   fun init(ctx: Context, live: Set<String>) {
     if (dir != null) return   // once per process: an activity re-created later must not prune what 撤销 may bring back
     app = ctx.applicationContext
@@ -62,10 +57,8 @@ object CardPics {
 
   fun has(id: String?): Boolean = id != null && here[id] == true
   private fun file(id: String) = File(dir ?: File(app!!.filesDir, "pics"), "$id.jpg")
-  /** the stored JPEG (for the WebDAV upload); null when it isn't here. Blocking: call on IO. */
   fun bytes(id: String): ByteArray? = if (!validPicId(id)) null else runCatching { file(id).takeIf { it.exists() }?.readBytes() }.getOrNull()
 
-  /** Stores JPEG bytes under their content id and returns it. Bytes from the server are only kept when they decode. */
   suspend fun store(jpeg: ByteArray): String? {
     val id = picId(jpeg)
     val ok = withContext(Dispatchers.IO) {
@@ -86,8 +79,7 @@ object CardPics {
     return id
   }
 
-  /** What a card shows: its own picture when the file is here, else an official one this build knows, else
-   *  null (the colour). Unknown / missing never errors. Reads Compose state. */
+  /** What a card shows: its own picture when the file is here, else an official one this build knows, else null (the colour). Reads Compose state. */
   fun keyFor(i: Identity): String? = when {
     has(i.pic) -> "pic:${i.pic}"
     OfficialBackgrounds.byId(i.bg) != null -> "bg:${i.bg}"
@@ -103,7 +95,6 @@ object CardPics {
     }.getOrNull()
   }
 
-  /** The representative colour of a picture (CardTints), from a small decode of its file. Blocking: call on IO. */
   internal fun tintOf(key: String): String? = runCatching {
     val (kind, id) = key.split(':', limit = 2)
     val o = BitmapFactory.Options().apply { inSampleSize = 16 }
@@ -116,8 +107,7 @@ object CardPics {
     pictureTint(px)
   }.getOrNull()
 
-  /** A photo from the Photo Picker → center-cropped to the card ratio, 1080 px wide, JPEG 82, stored. Returns its id,
-   *  null when the picture can't be opened. EXIF rotation is applied (ImageDecoder does it itself on 28+). */
+  /** A photo from the Photo Picker → centre-cropped to the card ratio, 1080 px wide, JPEG 82, stored. Returns its id, null when it can't be opened. EXIF rotation is applied (ImageDecoder does it itself on 28+). */
   suspend fun fromUri(ctx: Context, uri: Uri): String? {
     val jpeg = withContext(Dispatchers.IO) {
       runCatching {
@@ -154,7 +144,6 @@ object CardPics {
     else -> null
   }
 
-  /** keep decoding cheap: halve while the picture stays at least twice the card size */
   private fun sample(w: Int, h: Int): Int {
     val th = (WIDTH / RATIO).roundToInt()
     var k = 1
@@ -174,9 +163,8 @@ object CardPics {
   }
 }
 
-/** One colour that stands for a picture (same recipe as pictureTint in app.js and Backgrounds.swift), from the downscaled
- *  pixels: neutral when under 30 % of them are colourful (2.8.1: a few red pixels used to pull a grey photo to brown),
- *  else the dominant hue (12 bins ± 1, weighted by saturation × brightness); brightness kept in 0.42–0.82. */
+/** One colour for a picture (the recipe of pictureTint in app.js / Backgrounds.swift), from the downscaled pixels: neutral when
+ *  under 30 % of them are colourful (a few red pixels used to pull a grey photo to brown), else the dominant hue (12 bins ± 1, weighted by saturation × brightness); brightness kept in 0.42–0.82. */
 fun pictureTint(argb: IntArray): String {
   val hsv = FloatArray(3)
   var nr = 0; var ng = 0; var nb = 0; var nn = 0
@@ -212,12 +200,10 @@ fun pictureTint(argb: IntArray): String {
   return String.format("#%06x", android.graphics.Color.HSVToColor(hsv) and 0xffffff)
 }
 
-/** The colour everything outside the card face uses (2.8): for a card wearing a picture, the picture's representative
- *  colour; otherwise (and until it is ready) the card's own colour. Computed once per picture on IO, cached by
- *  "pic:<id>" / "bg:<id>" for the process. Compose state, so the glow and chips change when it arrives. */
+/** The colour everything outside the card face uses: the picture's representative colour for a card wearing a picture, else (and until
+ *  it is ready) the card's own colour. Computed once per picture on IO, cached by "pic:<id>" / "bg:<id>", as Compose state. */
 object CardTints {
   private val tints = mutableStateMapOf<String, String>()
-  /** asked for already: a picture that can't be read isn't decoded again every frame */
   private val asked = ConcurrentHashMap<String, Boolean>()
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -232,6 +218,5 @@ object CardTints {
   }
 }
 
-/** the card colour for glows, shadows, chips, ticks, threads and small cards: follows the cover (CardTints) */
 fun cardHex(i: Identity): String = CardTints.hexFor(i)
 fun cardColor(i: Identity): androidx.compose.ui.graphics.Color = hex(cardHex(i))

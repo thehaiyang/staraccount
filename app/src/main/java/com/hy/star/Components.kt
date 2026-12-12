@@ -105,7 +105,6 @@ val LightPal = Palette(false, hex("#f2f2f7"), Color(0xB3FFFFFF), Color.White, Co
 val LocalPal = staticCompositionLocalOf { DarkPal }
 val pal: Palette @Composable get() = LocalPal.current
 
-/** Apple-like motion: critically damped, no overshoot. */
 fun <T> calm(stiffness: Float = Spring.StiffnessMediumLow) = spring<T>(dampingRatio = 1f, stiffness = stiffness)
 
 data class Skin(val name: String, val stops: List<Pair<String, Float>>)
@@ -130,7 +129,6 @@ val BRAND_SKINS: List<Pair<String, Skin>> = listOf(
   "#1d1d1f" to Skin("石墨", listOf("#b9bcc2" to 0f, "#4a4b50" to 0.42f, "#121214" to 1f)),
 )
 
-/** 145deg CSS gradient over a box of the given size. */
 fun skinBrush(c: String, size: Size): Brush {
   val s = SKINS.firstOrNull { it.first == c }?.second ?: BRAND_SKINS.firstOrNull { it.first == c }?.second
   val stops = s?.stops?.map { it.second to hex(it.first) }?.toTypedArray()
@@ -152,7 +150,6 @@ fun brandColor(name: String, domain: String): Color {
 
 // MARK: - shapes
 
-/** Phone numbers get a SIM-card silhouette: top-right corner cut off. */
 class CardShape(private val sim: Boolean) : Shape {
   override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
     val w = size.width; val h = size.height
@@ -170,7 +167,6 @@ fun squircle(size: Dp) = RoundedCornerShape(size * 0.235f)
 
 // MARK: - interaction
 
-/** Press feedback that feels like a card being pushed. */
 @Composable
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 fun Modifier.press(scale: Float = 0.96f, haptic: Boolean = false, enabled: Boolean = true, onLongClick: (() -> Unit)? = null, onClick: () -> Unit): Modifier {
@@ -202,8 +198,7 @@ fun T(text: String, size: Float, weight: FontWeight = FontWeight.Normal, color: 
 // MARK: - app icon
 
 object IconCache {
-  /** Decoded preset icons. Filled off the main thread (prewarm at launch, or on first use) so a sheet
-   *  full of icons never decodes PNGs inside the frame that opens it. */
+  /** Decoded preset icons, filled off the main thread (prewarm at launch, or on first use) so a sheet full of icons never decodes PNGs inside the frame that opens it. */
   val bitmaps = java.util.concurrent.ConcurrentHashMap<String, ImageBitmap>()
   val remote = mutableStateMapOf<String, ImageBitmap?>()
   private val http = OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(10, TimeUnit.SECONDS).build()
@@ -215,7 +210,6 @@ object IconCache {
     ctx.assets.open("icons/${p.domain}.png").use { BitmapFactory.decodeStream(it) }?.asImageBitmap()?.also { it.prepareToDraw(); bitmaps[p.domain] = it }
   }.getOrNull()
   suspend fun load(ctx: Context, p: Preset): ImageBitmap? = bitmaps[p.domain] ?: withContext(Dispatchers.IO) { decode(ctx, p) }
-  /** Decode every preset icon in the background right after launch. */
   fun prewarm(ctx: Context) {
     val app = ctx.applicationContext
     kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch { Presets.all.forEach { decode(app, it) } }
@@ -234,7 +228,6 @@ object IconCache {
   }
 }
 
-/** Account icon: its own custom / App Store icon first, then the preset, favicon, letter. */
 @Composable
 fun AppIcon(a: Account, size: Dp = 52.dp, modifier: Modifier = Modifier) = AppIcon(a.name, a.domain, size, modifier, a.icon, a.id)
 
@@ -295,7 +288,7 @@ fun Chip() {
   }
 }
 
-/** Stands in for the gold chip on an eSIM: there is no physical card. */
+/** stands in for the gold chip on an eSIM: there is no physical card */
 @Composable
 fun ESimBadge() {
   Box(Modifier.size(32.dp, 22.dp).clip(RoundedCornerShape(5.dp)).background(Color.White.copy(alpha = 0.18f))
@@ -341,8 +334,7 @@ fun WalletCard(i: Identity, modifier: Modifier = Modifier, shadow: Boolean = tru
       .drawBehindCompat {
         val img = bg
         if (img != null) {
-          // fill the card (center-crop: own pictures are already 1.586:1, official ones may be a little off); the clip
-          // above gives it the SIM cut. The scrim keeps the white label / count (top) and value / note (bottom) readable.
+          // fill the card, centre-cropped (own pictures are already 1.586:1, official ones may be off); the scrim keeps the white label and value readable
           val r = size.width / size.height
           var sw = img.width.toFloat(); var sh = sw / r
           if (sh > img.height) { sh = img.height.toFloat(); sw = sh * r }
@@ -353,7 +345,6 @@ fun WalletCard(i: Identity, modifier: Modifier = Modifier, shadow: Boolean = tru
           return@drawBehindCompat
         }
         drawRect(skinBrush(i.color, size))
-        // soft mosaic of the brand colours of what this identity unlocks
         if (poster.isNotEmpty()) {
           val cw = size.width / 3; val ch = size.height / 3
           for (k in 0 until 9) {
@@ -362,7 +353,6 @@ fun WalletCard(i: Identity, modifier: Modifier = Modifier, shadow: Boolean = tru
             drawCircle(Brush.radialGradient(listOf(c.copy(alpha = 0.30f), Color.Transparent), Offset(cx, cy), cw * 0.9f), cw * 0.9f, Offset(cx, cy))
           }
         }
-        // soft light from the top-left, like a printed card
         drawRect(Brush.radialGradient(listOf(Color.White.copy(alpha = 0.22f), Color.Transparent), Offset(size.width * 0.12f, 0f), size.width * 0.75f))
       }
       .border(0.6.dp, Color.White.copy(alpha = 0.22f), shape)
@@ -389,7 +379,6 @@ fun WalletCard(i: Identity, modifier: Modifier = Modifier, shadow: Boolean = tru
         Spacer(Modifier.weight(1f))
         Row(verticalAlignment = Alignment.CenterVertically) {
           AutoSizeText(if (reveal) i.value else Store.display(i), 21f, FontWeight.SemiBold, Color.White, Modifier.weight(1f))
-          // 2.5: the eye shows or hides this card's value for now (masked again when the app goes away)
           if (!reveal && Store.maskValues) {
             val shown = i.id in Store.revealed
             Box(Modifier.padding(start = 6.dp).size(30.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.18f))
@@ -410,7 +399,6 @@ fun WalletCard(i: Identity, modifier: Modifier = Modifier, shadow: Boolean = tru
 @Composable
 fun AutoSizeText(text: String, max: Float, weight: FontWeight, color: Color, modifier: Modifier = Modifier) {
   BoxWithConstraints(modifier.fillMaxWidth()) {
-    // shrink long addresses down to 60% like minimumScaleFactor
     val approx = text.sumOf { if (it.code > 0x2e80) 2.0 else 1.12 } * 0.5
     val fit = (maxWidth.value / approx).toFloat()
     T(text, fit.coerceIn(max * 0.6f, max), weight, color, lines = 1)
@@ -483,7 +471,6 @@ fun SmallCard(i: Identity, icon: ImageVector, w: Dp, h: Dp) {
   }
 }
 
-/** Material icon for an identity kind (login cards draw their own glyph, see LoginGlyph). */
 fun kindIcon(i: Identity): ImageVector = when {
   i.isPhone -> Icons.Filled.SimCard
   i.isLogin -> Icons.Filled.Key
@@ -522,7 +509,6 @@ fun QQGlyph(size: Dp, color: Color = Color.White) {
   }
 }
 
-/** Two overlapping chat bubbles, outlined (not the official artwork). */
 @Composable
 fun WeChatGlyph(size: Dp, color: Color = Color.White) {
   Canvas(Modifier.size(size)) {
@@ -545,7 +531,6 @@ fun WeChatGlyph(size: Dp, color: Color = Color.White) {
   }
 }
 
-/** A simple drawn apple: body with a bite, and a leaf. */
 @Composable
 fun AppleGlyph(size: Dp, color: Color = Color.White) {
   Canvas(Modifier.size(size)) {

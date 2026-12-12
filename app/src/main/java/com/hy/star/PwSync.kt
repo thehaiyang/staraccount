@@ -17,19 +17,12 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /*
- * 密码同步 (2.9): the per-site / App passwords (PwVault) ride along with 加密同步 in their OWN encrypted file,
- * never in atlas.enc.json: the web app rebuilds the data file from known fields only and would drop them.
- *   Gist providers: a second private gist holding atlas.pw.enc.json (the web app looks only for atlas.enc.json,
- *   so it never finds, rewrites or deletes it). WebDAV: <server>/AccountAtlas/atlas.pw.enc.json.
- * The file is the same envelope as the data file ({"v":1,"salt","iv","ct","at"}, AES-GCM with the sync key), so it
- * opens only with the 同步密码. Plaintext, identical on iOS (PwSync.swift) and Android:
+ * 密码同步: the per-site / App passwords ride along with 加密同步 in their OWN file, never in atlas.enc.json (the
+ * web app rebuilds that from known fields and would drop them):
+ *   Gist: a second private gist holding atlas.pw.enc.json. WebDAV: <server>/AccountAtlas/atlas.pw.enc.json.
+ * Same envelope as the data file ({"v":1,"salt","iv","ct","at"}, AES-GCM with the sync key). Plaintext:
  *   {"v":1,"pw":{"<account id or identity.<id>>":{"p":"secret","u":<ms>} | {"d":true,"u":<ms>}}}
- * Per id the newer u wins (tie: deleted, then the larger text), so a change or a delete on any device spreads.
- *
- * On this device the merged book lives in shared_prefs/atlas_pwsync.xml, sealed by a Keystore key that needs no
- * fingerprint (sync runs unattended), left out of backup and device-to-device transfer. A password saved while
- * sync is off is only marked as changed there ({"u"} without "p": "held"), so nothing readable is kept for users
- * who never sync; held entries are never uploaded and are added once sync is on (「把本机的密码加入同步」).
+ * Per id the newer u wins (tie: deleted, then the larger text). The book lives in shared_prefs/atlas_pwsync.xml.
  */
 
 /** one id in the password book. p != null: the password; d == true: deleted; neither: changed here, value only in the vault */
@@ -42,7 +35,6 @@ data class PwItem(val p: String? = null, val u: Long = 0, val d: Boolean? = null
 @Serializable
 data class PwBook(val v: Int = 1, val pw: Map<String, PwItem> = emptyMap())
 
-/** pure merge logic (unit tested in PwSyncTest) */
 object PwMerge {
   private fun rank(x: PwItem) = if (x.dead) 2 else if (x.p != null) 1 else 0
   fun pick(a: PwItem, b: PwItem): PwItem = when {
@@ -55,15 +47,11 @@ object PwMerge {
       val x = a[k]; val y = b[k]
       if (x == null) y!! else if (y == null) x else pick(x, y)
     }
-  /** what goes to the cloud: everything except held entries (their value is only in this device's vault) */
   fun uploadable(m: Map<String, PwItem>) = m.filterValues { !it.held }
-  /** after a merge: the ids whose stored password on this device must change (a newer password, or deleted) */
   fun changes(before: Map<String, PwItem>, after: Map<String, PwItem>): Map<String, PwItem> =
     after.filter { (k, v) -> !v.held && before[k] != v }
-  /** 导入备份 (2.11): the values a backup file carries. Each one beats the book only when the same rule the sync
-   *  merge uses picks it (newer u wins, so a password deleted or changed later on another device stays that way);
-   *  anything the book doesn't know yet goes in, which is the fresh-install case. Returns the new book and how many
-   *  entries were taken. */
+  /** 导入备份: each value beats the book only when pick() picks it, so a password deleted or changed later on
+   *  another device stays that way. Returns the new book and how many entries were taken. */
   fun absorb(book: Map<String, PwItem>, incoming: Map<String, PwItem>): Pair<Map<String, PwItem>, Int> {
     val out = HashMap(book)
     var n = 0
@@ -81,7 +69,6 @@ object PwMerge {
   fun unsynced(vaultIds: Collection<String>, m: Map<String, PwItem>) = vaultIds.filter { m[it] == null || m[it]!!.held }.sorted()
 }
 
-/** device-only sealing: AES-256-GCM key in AndroidKeyStore WITHOUT user authentication (unattended sync can use it) */
 interface LocalBox {
   fun seal(aad: String, plain: ByteArray): String?
   fun open(aad: String, blob: String?): ByteArray?
@@ -118,7 +105,6 @@ object PwSync {
   private var prefs: SharedPreferences? = null
   private var box: LocalBox = KeystoreBox
   private var cache: Map<String, PwItem>? = null
-  /** bumped on every change of the book, so 「加入同步」 counts recompose */
   var version by mutableIntStateOf(0); private set
 
   fun init(ctx: Context) { if (prefs == null) prefs = ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
@@ -146,16 +132,13 @@ object PwSync {
     if (old != null && !old.held) return
     set(id, PwItem(pw, old?.u ?: 1))
   }
-  /** a password pulled from another device and not yet moved into the vault (Android: moved on first view) */
   fun pending(id: String): String? = book()[id]?.takeIf { !it.dead }?.p
-  /** 清空全部数据: with sync on every saved password is deleted on the other devices too */
   fun wipe(ids: Collection<String>, propagate: Boolean) {
     if (!propagate) { put(emptyMap()); return }
     val now = nowMS().toLong()
     put((book().keys + ids).associateWith { PwItem(null, now, true) })
     Sync.schedule()
   }
-  /** the merged book from the cloud; returns the ids whose stored value on this device has to change */
   fun adoptMerged(m: Map<String, PwItem>): Map<String, PwItem> {
     val ch = PwMerge.changes(book(), m)
     put(m)
@@ -163,15 +146,11 @@ object PwSync {
   }
   fun unsynced(vaultIds: Collection<String>) = PwMerge.unsynced(vaultIds, book())
 
-  // 2.11 导出 / 导入备份: 密码 rides along in the same file as 验证码, and only when the user ticks it.
-  //   the section is {"<id>": {"p":"secret","u":<ms>}} — the values the book already holds (a synced password is
-  //   readable without another prompt); the ones that only live in the Keystore are added by PwVault.exportValues
-  //   after one check each. A file without the section leaves this device's passwords alone, exactly like otp.
-  /** what an export can take straight from the book: the values, never a tombstone or a held marker */
+  // 2.11 导出 / 导入备份: 密码 rides along in the same file as 验证码, and only when the user ticks it. The
+  //   section is {"<id>": {"p":"secret","u":<ms>}}; a file without it leaves this device's passwords alone.
   fun exportValues(): Map<String, PwItem> = book().filterValues { !it.dead && it.p != null }.toSortedMap()
 
-  /** 导入备份: the passwords the file carries become values in the book. They move into the Keystore the first time
-   *  they are viewed or copied (PwVault.open's pending branch), so importing never needs a prompt per password. */
+  /** 导入备份: the passwords the file carries become values in the book, moved into the Keystore on first view */
   fun importItems(m: Map<String, PwItem>): Int {
     if (m.isEmpty()) return 0
     val (next, n) = PwMerge.absorb(book(), m)
@@ -179,7 +158,6 @@ object PwSync {
     return n
   }
 
-  /** the `pw` section of a backup file (sorted, so two exports of the same book are byte-identical) */
   fun encodeItems(m: Map<String, PwItem>): kotlinx.serialization.json.JsonElement =
     JSON.encodeToJsonElement(kotlinx.serialization.builtins.MapSerializer(String.serializer(), PwItem.serializer()), m.toSortedMap())
 

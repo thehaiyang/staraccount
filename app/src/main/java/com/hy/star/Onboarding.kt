@@ -54,9 +54,8 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
-// 2.5 操作演示: a hands-on tour on the real screens. A spotlight sits on the control to use and says what
-// to tap; the step moves on when the user does it. It runs on sandbox data (one 示例邮箱), so nothing is
-// saved or synced, and the real data is back the moment it ends. 「跳过」 is always there.
+// 操作演示: a hands-on tour on the real screens — a spotlight sits on the control to use and says what to tap, and the step moves on
+// when the user does it. It runs on sandbox data (one 示例邮箱), so nothing is saved or synced; 「跳过」 is always there.
 
 object Tour {
   /** add -> pick -> next -> who -> save -> map; null = off */
@@ -76,7 +75,6 @@ object Tour {
     step = "add"
   }
   fun advance(from: String, to: String) { if (step == from) step = to }
-  /** the sandbox app was saved: show it on the map */
   fun saved() { if (step == "save") { step = "map"; requestTab?.invoke(2) } }
   fun finish(loadDemo: Boolean = false) {
     if (step == null) return
@@ -88,7 +86,6 @@ object Tour {
   }
 }
 
-/** marks a control the tour can point at */
 fun Modifier.tourAnchor(id: String) = this.onGloballyPositioned { val r = it.boundsInRoot(); if (Tour.rects[id] != r) Tour.rects[id] = r }
 
 private data class TourStep(val target: String?, val title: String, val body: String)
@@ -101,7 +98,6 @@ private fun stepOf(s: String) = when (s) {
   else -> TourStep(null, "它已经连到关系图上了", "以后换手机号、注销邮箱前，来这里看一眼牵连了哪些 App。演示数据会在结束时清掉。")
 }
 
-/** first launch: start the 操作演示 once */
 @Composable
 fun FirstRunTour() {
   LaunchedEffect(Unit) {
@@ -118,7 +114,6 @@ fun FirstRunTour() {
 @Composable
 fun TourOverlay() {
   val step = Tour.step
-  // the picker was closed half way: start again from the + button
   LaunchedEffect(step, Store.routes) {
     if (step in listOf("pick", "next", "who", "save") && Store.routes.none { it.route is Route.Picker }) Tour.step = "add"
   }
@@ -167,7 +162,6 @@ fun TourOverlay() {
   }
 }
 
-/** over the wallet while sample data is on the device, so nobody wonders where it came from */
 @Composable
 fun DemoBanner(modifier: Modifier = Modifier) {
   AnimatedVisibility(Store.hasDemo && !Store.sandbox, modifier, enter = fadeIn(calm()), exit = fadeOut(calm())) {

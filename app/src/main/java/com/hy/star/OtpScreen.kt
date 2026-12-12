@@ -255,7 +255,6 @@ fun OtpRing(progress: Float, d: Dp, color: Color) {
   }
 }
 
-/** issuer → 站点图标（走星图自己的 Presets / 图标缓存） */
 object OtpIcon {
   fun domain(issuer: String): String {
     if (issuer.isBlank()) return ""
@@ -404,7 +403,6 @@ fun OtpForm(existing: OtpAccount?, prefill: OtpAccount? = null) {
   Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
     SheetBar(if (editing) "取消" else "取消", if (editing) "编辑验证码" else "添加验证码", "保存", true, onRight = { save() })
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
-      // 类型
       Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         OtpType.entries.forEach { t ->
           OtpChip(t.label, type == t) {

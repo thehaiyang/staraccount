@@ -52,11 +52,7 @@ import java.util.concurrent.TimeUnit
 /**
  * 检查更新 (on by default, 设置 → 软件更新 → 自动检查更新). On resume, at most once a day, a plain GET of
  * GitHub's `repos/thehaiyang/staraccount/releases/latest` (no token, no account data, no ids): the version is
- * `tag_name` and the 更新日志 is the Release body, so publishing a Release is all it takes to ship notes.
- * 设置 → 软件更新 (UpdatePage) asks every time it opens and shows the result on the page itself, 更新日志 included.
- * A newer version shows one dialog: 去下载 / 跳过此版本 / 以后再说 (again the next day). Errors and 404 are ignored
- * and don't count as the day's check, so the next launch tries again. The dialog waits while the 应用锁, the
- * 操作演示 or a sheet is up (see UpdateDialog).
+ * `tag_name` and the 更新日志 is the Release body. Errors and 404 are ignored and don't count as the day's check.
  */
 object Updater {
   val URL get() = UpdateInfo.API
@@ -64,7 +60,6 @@ object Updater {
   var auto by mutableStateOf(true); private set
   var pending by mutableStateOf<UpdateInfo?>(null); private set
   var checking by mutableStateOf(false); private set
-  /** what the 软件更新 page shows */
   var screen by mutableStateOf<UpdateScreen>(UpdateScreen.Checking); private set
   private var pageRun = 0
   var installed: String = "dev"; private set
@@ -78,7 +73,6 @@ object Updater {
     installed = runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "dev"
   }
   fun putAuto(v: Boolean) { auto = v; prefs.edit().putBoolean("atlas.updateCheck", v).apply() }
-  /** 记下「今天查过了」: only when the request itself went through (see checkPage / maybeCheck) */
   private fun record(fetched: Boolean) {
     val last = prefs.getLong("atlas.updateLast", 0L)
     val next = UpdateRules.lastAfter(fetched, last, System.currentTimeMillis())
@@ -98,7 +92,6 @@ object Updater {
     }
   }
 
-  /** the 软件更新 page: asks every time it opens (and on 重试); a skipped version is shown anyway */
   fun checkPage() {
     if (!::prefs.isInitialized) return
     val run = ++pageRun
@@ -111,9 +104,7 @@ object Updater {
   }
 
   fun skip() { pending?.let { prefs.edit().putString("atlas.updateSkip", it.version).apply() }; pending = null }
-  /** 以后再说: the check ran today, so the next one (and the dialog) comes after a day */
   fun later() { pending = null }
-  /** 去下载: opens the Release's .apk (or the Release page when the assets carry none) */
   fun download(ctx: Context, p: UpdateInfo, open: (String) -> Unit) {
     if (pending?.version == p.version) pending = null
     runCatching { open(p.url) }.onFailure { Store.show("打不开下载页") }
@@ -186,7 +177,6 @@ fun UpdatePage(back: () -> Unit) {
   }
 }
 
-/** 当前版本号放在设置列表的「软件更新」那一行上，这里只放图标和名字（2.13 起） */
 @Composable
 private fun UpdateHeader() {
   Column(Modifier.fillMaxWidth().padding(top = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {

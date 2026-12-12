@@ -103,14 +103,12 @@ import kotlin.math.max
 open class MainActivity : FragmentActivity() {
 
   override fun onCreate(savedInstanceState: Bundle?) {
-    // 启动画面: the system splash (Theme.Atlas.Starting) goes as soon as the first frame is drawn; that frame
-    // is the logo overlay (Splash.kt) at the same size and place on the same colour, so there is no hand-over jump
+    // 启动画面: the system splash (Theme.Atlas.Starting) goes as soon as the first frame is drawn — the logo overlay (Splash.kt),
+    // same size, place and colour, so there is no hand-over jump
     val splash = installSplashScreen()
     if (android.os.Build.VERSION.SDK_INT >= 31) splash.setOnExitAnimationListener { it.remove() }
     super.onCreate(savedInstanceState)
     CrashLog.init(applicationContext)
-    // No forced refresh-rate mode: the system's adaptive rate (60/90/120 Hz) is left alone, which saves
-    // battery and avoids mode-switch hitches on some ROMs. Smoothness comes from the animations instead.
     Store.init(applicationContext)
     // own card pictures: which are here, and the ones no card points at any more are deleted (only at launch, so 撤销 works)
     CardPics.init(applicationContext, picIds(Store.realData()))
@@ -118,17 +116,16 @@ open class MainActivity : FragmentActivity() {
     AppLock.applyRecents(this)
     PwVault.init(applicationContext)
     OtpSync.init(applicationContext)
-    Store.flushPw()   // a delete whose 撤销 window was cut short by the app being closed
+    Store.flushPw()
     Updater.init(applicationContext)
     if (intent?.hasExtra("atlasRoute") == true || intent?.hasExtra("atlasTab") == true) Store.seedDemo()
     IconCache.prewarm(applicationContext)
     Sync.init()
     Store.onSaved = { Sync.schedule() }
     Store.backfillIcons()
-    // 2.6: the one-time 应用锁 suggestion takes the place of the weekly 小提示 the time it shows
     Store.scope.launch { kotlinx.coroutines.delay(2500); if (AppLock.blocking || !AppLock.maybeTip(applicationContext)) Store.nudge() }
     if (Store.recovered) Store.scope.launch { kotlinx.coroutines.delay(1000); Store.show("数据文件读取出错，已恢复到上次能打开的版本") }
-    // launch extras used by the CI emulator screenshots
+    // launch extras: CI screenshots
     intent?.getStringExtra("atlasTheme")?.let { Store.putTheme(it) }
     val startTab = intent?.getIntExtra("atlasTab", 0) ?: 0
     when (intent?.getStringExtra("atlasRoute")) {
@@ -137,8 +134,7 @@ open class MainActivity : FragmentActivity() {
       "settings" -> Store.push(Route.Settings)
       "new" -> Store.push(Route.NewIdentity("email"))
     }
-    // the overlay only on a real cold start: not with the 应用锁 on (lock screen first), not with animations off,
-    // not for the CI screenshot launches, not when the activity is recreated
+    // the overlay only on a real cold start: not with the 应用锁 on, animations off, a CI screenshot launch, or a recreation
     Splash.star = AppIcon.current(this) != "classic"
     Splash.on = savedInstanceState == null && !AppLock.enabled && !Splash.reduceMotion(this) &&
       intent?.hasExtra("atlasRoute") != true && intent?.hasExtra("atlasTab") != true && intent?.hasExtra("atlasTheme") != true
@@ -147,9 +143,9 @@ open class MainActivity : FragmentActivity() {
     setContent { AtlasRoot(startTab) }
   }
   override fun onResume() { super.onResume(); AppLock.onResume(); Sync.runNow(); Store.checkClipboard(applicationContext); PwVault.checkClipboard(); Updater.maybeCheck() }
-  // 2.6: with the 应用锁 on, the screen is covered as soon as the app leaves the front (app switcher)
+  // with the 应用锁 on, the screen is covered as soon as the app leaves the front (app switcher)
   override fun onPause() { AppLock.onPause(); super.onPause() }
-  // 2.5: values shown with the eye are masked again whenever the app leaves the screen
+  // values shown with the eye are masked again whenever the app leaves the screen
   override fun onStop() { super.onStop(); AppLock.onStop(); Store.remask() }
 }
 
@@ -165,8 +161,7 @@ fun AtlasRoot(startTab: Int) {
     val w = (view.context as? android.app.Activity)?.window ?: return@LaunchedEffect
     WindowCompat.getInsetsController(w, view).apply { isAppearanceLightStatusBars = !dark; isAppearanceLightNavigationBars = !dark }
   }
-  // 启动画面 follows the app's theme from the next launch on (Android 12+); after the splash and any theme-switch
-  // reveal are over, since handing it to the system is a configuration change
+  // 启动画面 follows the app's theme from the next launch on (Android 12+); done after the splash and any theme-switch reveal, since handing it to the system is a configuration change
   LaunchedEffect(Store.theme) {
     kotlinx.coroutines.delay(1200)
     Splash.applyNight(view.context.applicationContext, Store.theme)
@@ -174,8 +169,6 @@ fun AtlasRoot(startTab: Int) {
   val scheme = if (dark) darkColorScheme(primary = p.accent, background = p.bg, surface = p.glassStrong, surfaceContainerHigh = hex("#2c2c2e"), error = p.red)
                else lightColorScheme(primary = p.accent, background = p.bg, surface = Color.White, surfaceContainerHigh = Color.White, error = p.red)
 
-  // Theme switch like the iOS app: freeze a snapshot, flip the theme underneath, then open a
-  // circular hole in the snapshot from the button.
   val layer = rememberGraphicsLayer()
   var snap by remember { mutableStateOf<ImageBitmap?>(null) }
   val reveal = remember { Animatable(0f) }
@@ -197,7 +190,7 @@ fun AtlasRoot(startTab: Int) {
           Shell(startTab)
         }
         FirstRunTour()
-        // 2.4: duplicates (incl. a former Apple login card and its email) are merged only after a yes, asked once
+        // duplicates (incl. a former Apple login card and its email) are merged only after a yes, asked once
         if (Store.mergeAsk > 0 && !Tour.on && Store.routes.isEmpty() && !AppLock.blocking && !Splash.on) {
           GlassAlertDialog(onDismissRequest = { Store.declineMerge() },
             title = { Text("合并重复的身份") },
@@ -223,10 +216,9 @@ fun AtlasRoot(startTab: Int) {
               dismissButton = { androidx.compose.material3.TextButton({ Store.askPasswords = null }) { Text("跳过") } })
           }
         }
-        // 检查更新: waits while the lock screen / 操作演示 is up
         UpdateDialog()
         if (!AppLock.blocking && !Splash.on) CrashLogDialog()
-        // 2.6 应用锁: the lock screen / app-switcher cover goes over everything (sheets and toasts included)
+        // 应用锁: the lock screen / app-switcher cover goes over everything (sheets and toasts included)
         LockOverlay()
         // 启动画面: the logo, then it fades into the first screen (≈ 0.6 s, a tap skips the hold); dialogs above wait for it
         LaunchSplash()
@@ -244,7 +236,6 @@ fun AtlasRoot(startTab: Int) {
   }
 }
 
-/** 卡包 ⇄ 全部 App: the incoming page settles like the iOS spring (fast start, long soft landing) */
 private val TabEase = CubicBezierEasing(0.32f, 0.72f, 0f, 1f)
 
 @Composable
@@ -255,9 +246,8 @@ fun Shell(startTab: Int) {
   val backScale by animateFloatAsState(if (sheetUp) 0.94f else 1f, calm(), label = "back")
   LaunchedEffect(Unit) { Tour.requestTab = { t -> if (t != tab) tab = t } }
   BackHandler(enabled = sheetUp) { Store.pop() }
-  // Liquid Glass (Android 12+): the pages are what the tab bar sees through, the whole shell is what sheets see through
-  // Before Android 12 no GraphicsLayer is made at all, so the sheets draw exactly as in 2.4 (an Android 11
-  // device crashed opening a sheet in 2.5; the backdrop layers are the only new thing on that path).
+  // Liquid Glass (Android 12+): the pages are what the tab bar sees through, the whole shell is what sheets see through.
+  // Before 12 no GraphicsLayer is made at all (an Android 11 device crashed on that path), so sheets draw as before.
   val glass = Glass.blur
   val pageBackdrop = if (glass) rememberBackdrop() else null
   val shellBackdrop = if (glass) rememberBackdrop() else null
@@ -267,11 +257,8 @@ fun Shell(startTab: Int) {
     Box(Modifier.fillMaxSize().graphicsLayer { scaleX = backScale; scaleY = backScale }.clip(RoundedCornerShape(if (sheetUp) 28.dp else 0.dp))) {
      Box(Modifier.fillMaxSize().then(if (pageBackdrop != null) Modifier.backdropSource(pageBackdrop) else Modifier)) {
       Glow()
-      // 卡包 ⇄ 全部 App ⇄ 关系图: short directional slide + cross-fade. The page you switch to comes in 28dp from the
-      // side you came from and fades in (300 ms) while the old one slides the other way and fades out (220 ms; the
-      // 关系图 fades out faster, see below);
-      // only the two pages' layers move (offset + alpha), the tab bar's glass keeps sampling them as before.
-      // Animations off (开发者选项 / 无障碍): switches instantly. As before, a page is composed only while shown.
+      // 卡包 ⇄ 全部 App ⇄ 关系图: the incoming page comes in 28dp from the side you came from and fades in (300 ms), the old one
+      // slides the other way (220 ms); only the two layers move, so the tab bar's glass keeps sampling them. Animations off: instant.
       val ctx = LocalContext.current
       val still = remember { Splash.reduceMotion(ctx) }
       val slide = with(LocalDensity.current) { 28.dp.roundToPx() }
@@ -280,11 +267,8 @@ fun Shell(startTab: Int) {
         modifier = Modifier.fillMaxSize(),
         transitionSpec = {
           val d = if (targetState > initialState) 1 else -1
-          // 关系图 leaving: its saturated identity cards (often scrolled up under the status bar and the top buttons,
-          // each with a card-coloured shadow) used to stay near full strength for the first ~100 ms of the 200 ms
-          // fade-out while the incoming page was already fading in over them, so the top of 卡包 flashed with the
-          // map's cards. The map now drops out quickly (fast-start curve, 120 ms) and still slides as before; the
-          // incoming page and every other tab pair are unchanged.
+          // 关系图 leaving: its saturated cards stayed near full strength for the first ~100 ms of the fade-out and flashed
+          // through the incoming page, so it drops out quickly (120 ms) while still sliding as before
           val out = if (initialState == 3) fadeOut(tween(120, easing = LinearOutSlowInEasing)) else fadeOut(tween(200))
           val move = if (still) EnterTransition.None togetherWith ExitTransition.None
             else (slideInHorizontally(tween(300, easing = TabEase)) { d * slide } + fadeIn(tween(260, easing = LinearOutSlowInEasing))) togetherWith
@@ -334,7 +318,7 @@ fun TabBar(tab: Int, backdrop: Backdrop?, modifier: Modifier, onTab: (Int) -> Un
     }
   }
   if (backdrop == null) {
-    // before Android 12: the translucent full-width bar as before
+    // before Android 12: the translucent full-width bar
     Box(modifier.fillMaxWidth().background(if (pal.dark) Color(0xE6121212) else Color(0xE6F9F9F9))) {
       Box(Modifier.fillMaxWidth().height(0.5.dp).background(pal.stroke))
       Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars).height(56.dp)) {
@@ -374,7 +358,7 @@ fun Sheets(shell: Backdrop?) {
     for (e in items) leaving[e.key] = Store.routes.none { it.key == e.key }
   }
   val top = items.lastOrNull { leaving[it.key] != true }?.key
-  // each sheet is recorded as a backdrop too, so a sheet over a sheet sees the one below through its glass
+  // each sheet is a backdrop too, so a sheet over a sheet sees the one below through its glass
   val frames = remember { HashMap<Long, Backdrop>() }
   items.toList().forEachIndexed { i, e ->
     key(e.key) {
@@ -399,14 +383,12 @@ fun SheetFrame(leaving: Boolean, covered: Boolean, own: Backdrop?, below: List<B
   LaunchedEffect(leaving) {
     if (leaving) { y.animateTo(1f, calm(420f)); onGone() }
     else {
-      // Let the sheet's first (heaviest) frame compose and draw off-screen before the clock starts,
-      // so the slide-up begins from its first position instead of skipping the opening frames.
+      // let the sheet's first (heaviest) frame compose and draw before the clock starts, so the slide-up doesn't skip frames
       if (y.value == 1f) { withFrameNanos { }; withFrameNanos { } }
       y.animateTo(0f, calm(320f))
     }
   }
   val coverScale by animateFloatAsState(if (covered) 0.94f else 1f, calm(), label = "cover")
-  // the live glass comes in only once the sheet has settled (a short fade, so there's no pop)
   val settled = y.value == 0f && !y.isRunning
   val glassIn by animateFloatAsState(if (settled) 1f else 0f, if (settled) tween(220) else snap(), label = "glassIn")
   val glass = own != null
@@ -417,22 +399,17 @@ fun SheetFrame(leaving: Boolean, covered: Boolean, own: Backdrop?, below: List<B
     BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding().padding(top = 10.dp)) {
       h = constraints.maxHeight.toFloat()
       Box(Modifier.fillMaxSize()
-        // one layer does the move, the shadow and the rounded clip (no separate shadow + clip layers)
         .graphicsLayer {
           translationY = y.value * h; scaleX = coverScale; scaleY = coverScale; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
-          // shadow only once settled: a 20dp shadow under a full-screen rounded layer is re-rasterised on
-          // every frame it moves, which cost frames on the slide-up (the dim scrim separates it anyway)
           shadowElevation = if (!glass) 20.dp.toPx() else if (glassIn > 0f) 20.dp.toPx() * glassIn else 0f; shape = SheetShape; clip = true
         }
         .then(if (glass) Modifier else Modifier.background(if (pal.dark) hex("#0b0b0d") else hex("#f2f2f7")))
         .clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) {}
       ) {
-        // Android 12+: the sheet is glass over what is below it (dimmed by its own scrim, as on screen)
         if (glass) GlassBackdrop(below, SheetShape, sheetGlass(dark), Modifier.matchParentSize(),
           over = { drawRect(Color.Black.copy(alpha = 0.4f * (1 - y.value))) }, track = { y.value; coverScale },
           solid = { 1f - glassIn })
         content()
-        // drag handle: pull down to dismiss
         Box(Modifier.fillMaxWidth().height(28.dp).pointerInput(Unit) {
           detectVerticalDragGestures(
             onDragEnd = { scope.launch { if (y.value > 0.22f) Store.pop() else y.animateTo(0f, calm()) } },
@@ -499,6 +476,6 @@ fun ToastView(modifier: Modifier) {
   }
 }
 
-/** 经典 icon: the same app, launched by the .LauncherClassic alias, with the old 星图 artwork on its system launch
- *  screen (Theme.Atlas.Starting.Classic in the manifest); an activity-alias cannot carry its own splash theme. */
+/** 经典 icon: the same app via the .LauncherClassic alias, with the old 星图 artwork on its system launch screen
+ *  (Theme.Atlas.Starting.Classic); an activity-alias cannot carry its own splash theme. */
 class ClassicActivity : MainActivity()

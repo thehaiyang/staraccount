@@ -26,15 +26,9 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 
-/** 启动画面 (2.9, Telegram-style): just the logo, centred on the page colour. The system splash
- *  (Theme.Atlas.Starting: @color/splash_bg + atlas_splash_icon) hands over to this overlay drawn at the same size and
- *  place on the same colour, so nothing moves; the logo then grows a little and fades while the first screen shows
- *  through (calm(), ≈ 0.45 s). A tap skips the short hold.
- *  The page colour follows the app's own theme: on Android 12+ the theme is handed to the system as the app's
- *  night mode (applyNight), so the system splash and values-night/splash_bg are already dark for 深色 and light
- *  for 浅色; before 12 the system splash follows the system.
- *  Not shown with the 应用锁 on (the lock screen comes first), with animations turned off (cut straight to the
- *  app), or for the CI screenshot launches; dialogs (更新, 合并, 上次意外退出) wait until it is gone. */
+/** 启动画面 (Telegram-style): just the logo on the page colour; the system splash (Theme.Atlas.Starting) hands over to
+ *  this overlay at the same size and place, so nothing moves, then the logo grows and fades. A tap skips the hold.
+ *  Not shown with the 应用锁 on, with animations off, or for CI screenshot launches; dialogs wait until it is gone. */
 object Splash {
   var on by mutableStateOf(false)
   /** the 星轨 logo unless the App 图标 is 「经典」 (AppIcon); ClassicActivity's system splash shows the 经典 artwork */
@@ -47,8 +41,8 @@ object Splash {
   /** the icon's visible size on the system splash: 128dp inside its 288dp box (atlas_splash_icon) */
   const val ICON_DP = 128
 
-  /** Android 12+: tell the system the app's theme (深色 / 浅色 / 跟随系统), persisted by the system, so the next
-   *  launch's system splash (and values-night) already match the app instead of the system. Only when it changed. */
+  /** Android 12+: hand the app's theme (深色 / 浅色 / 跟随系统) to the system so the next launch's system splash
+   *  and values-night already match it. Persisted by the system; only when it changed. */
   fun applyNight(ctx: Context, theme: String) {
     if (Build.VERSION.SDK_INT < 31) return
     val mode = when (theme) { "light" -> UiModeManager.MODE_NIGHT_NO; "system" -> UiModeManager.MODE_NIGHT_AUTO; else -> UiModeManager.MODE_NIGHT_YES }

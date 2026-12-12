@@ -66,23 +66,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /*
- * 密码: an optional password per website / App, kept in this device's Keystore.
- *
- * - Never in Account / AtlasData, so never in the data file, backup export, widget, share card or logs.
- *   Whether an account has one is answered by PwVault.has(account id).
- * - 2.9: with 加密同步 on they also sync, end-to-end encrypted with the sync key in their own file (PwSync.kt).
- *   A password pulled from another device waits in the sealed sync book and moves into the Keystore the first time
- *   it is viewed or copied (that same fingerprint / screen-lock check encrypts it here).
- * - AES-256-GCM key in AndroidKeyStore (StrongBox when there is one), user authentication required:
- *   API 30+: for every single use (timeout 0, fingerprint / face of class 3 or the screen-lock PIN / pattern /
- *   password, BiometricPrompt with a CryptoObject); API 26-29: within 15 s of a screen-lock / class 3 check.
- *   Not invalidated by a new fingerprint (the screen lock opens it anyway); removing the screen lock destroys it.
- * - Sealed blobs live in their own file shared_prefs/atlas_pw.xml, left out of backup and device-to-device
- *   transfer (android:allowBackup="false" + res/xml/data_extraction_rules.xml). The Keystore key never leaves
- *   the device, so a copied blob is useless anyway. The account id is the GCM AAD: a blob only opens for its account.
+ * 密码: per site / App, AES-256-GCM with an AndroidKeyStore key (StrongBox when present): one authentication per
+ * use on API 30+, within 15 s of a screen-lock unlock on 26-29, and removing the screen lock destroys the key.
+ * Blobs live in shared_prefs/atlas_pw.xml (never the data file, backup or widget); the account id is the GCM AAD.
  */
 
-/** where the sealed blobs live (SharedPreferences in the app, a map in tests) */
 interface PwBlobs {
   fun get(id: String): String?
   fun put(id: String, v: String)
@@ -91,11 +79,10 @@ interface PwBlobs {
   fun ids(): Set<String>
 }
 
-/** blob text: "1:" + base64(iv) + ":" + base64(ciphertext with GCM tag) */
+/** blob text: "1:" + base64(iv) + ":" + base64(ciphertext with GCM tag); IV must be 12 bytes, ct at least 16, else null */
 object PwFormat {
   fun pack(iv: ByteArray, ct: ByteArray): String =
     "1:" + Base64.getEncoder().encodeToString(iv) + ":" + Base64.getEncoder().encodeToString(ct)
-  /** null for anything that is not a well-formed blob (12-byte IV, at least the 16-byte tag) */
   fun unpack(s: String?): Pair<ByteArray, ByteArray>? {
     val p = s?.split(':') ?: return null
     if (p.size != 3 || p[0] != "1") return null
@@ -105,7 +92,6 @@ object PwFormat {
   }
 }
 
-/** the clipboard as SecretClip needs it */
 interface ClipPort {
   fun set(text: String): Boolean
   /** what is on the clipboard now; null when it can't be read (Android 10+ in the background) */
@@ -113,8 +99,7 @@ interface ClipPort {
   fun clear()
 }
 
-/** A copied password is cleared after [ttlMs]. Only a SHA-256 of it is kept here, never the text. When the
- *  clipboard can't be read (background) it is cleared anyway; when it can and holds something else, it is left. */
+/** Cleared after [ttlMs]; only a SHA-256 is kept, never the text. An unreadable (background) clipboard is cleared anyway. */
 class SecretClip(private val port: ClipPort, val ttlMs: Long = 30_000) {
   private var digest: ByteArray? = null
   private var at = 0L
@@ -124,7 +109,6 @@ class SecretClip(private val port: ClipPort, val ttlMs: Long = 30_000) {
     digest = sha(text); at = now
     return true
   }
-  /** true when it cleared the clipboard */
   fun expire(now: Long): Boolean {
     val d = digest ?: return false
     if (now - at < ttlMs) return false
@@ -168,10 +152,8 @@ object PwVault {
   private const val LEGACY_SECONDS = 15
   private var blobs: PwBlobs? = null
   private var clip: SecretClip? = null
-  /** bumped on every change, so rows that read has() recompose */
   var version by mutableIntStateOf(0); private set
-  /** 2.8: an email (or 微信 / QQ / Facebook) card's own password is kept under "identity.<identity id>", so it can
-   *  never share a slot (or a GCM AAD) with an account id. Same rules: this device only, never in the data. */
+  /** an email / 微信 / QQ / Facebook card's own password: keyed "identity.<id>", never sharing a slot or AAD with an account */
   fun identityKey(id: String) = "identity.$id"
 
   fun init(ctx: Context) {
@@ -180,20 +162,15 @@ object PwVault {
     PwSync.init(ctx); SavedConns.init(ctx)
   }
   private fun inVault(id: String) = PwFormat.unpack(blobs?.get(id)) != null
-  /** saved here, or pulled from another device and not viewed yet */
   fun has(id: String): Boolean = inVault(id) || PwSync.pending(id) != null
-  /** deleted by the user (or its entry is gone): the delete syncs to the other devices */
   fun delete(id: String) { blobs?.remove(id); PwSync.noteDeleted(id); version++ }
-  /** sync pulled a newer password or a delete for these ids: the old copy in the Keystore goes, has() / open() use the book */
   fun applySynced(changes: Map<String, PwItem>) {
     if (changes.isEmpty()) return
     changes.keys.forEach { blobs?.remove(it) }
     version++
   }
   fun allIds(): Set<String> = blobs?.ids() ?: emptySet()
-  /** passwords in the Keystore that the sync book doesn't hold yet (saved by an older build, or while sync was off) */
   fun unsynced(): List<String> = PwSync.unsynced((blobs?.ids() ?: emptySet()).filter { inVault(it) })
-  /** 加入同步: reads each one after authentication (one check per password on Android 11+) and adds it to the book */
   fun addToSync(act: FragmentActivity, done: (Int) -> Unit) {
     init(act)
     val ids = unsynced()
@@ -216,10 +193,8 @@ object PwVault {
     version++
   }
 
-  /** every password on this device (2.11 导出备份): the values the sealed sync book already holds come for free;
-   *  the blobs that live only in the Keystore are decrypted after one check each (API 30+: a prompt per password).
-   *  A cancelled or failed check skips that one and moves on, so an export can never hang. [done] gets the values
-   *  (id → PwItem, the book's stamp when known, otherwise 1) and how many were skipped. */
+  /** 导出备份: the book's values come for free; Keystore-only blobs are decrypted after one check each (API 30+:
+   *  a prompt per password). A cancelled check skips that one, so an export never hangs. */
   fun exportValues(act: FragmentActivity, done: (Map<String, PwItem>, Int) -> Unit) {
     init(act)
     val out = HashMap(PwSync.exportValues())
@@ -254,7 +229,6 @@ object PwVault {
     next(0)
   }
 
-  /** how many passwords this device holds (the export dialog shows it next to the checkbox) */
   fun count(): Int = ((blobs?.ids() ?: emptySet()) + PwSync.exportValues().keys).size
 
   private val perUse get() = Build.VERSION.SDK_INT >= 30
@@ -283,7 +257,6 @@ object PwVault {
   private fun available(ctx: Context) =
     runCatching { BiometricManager.from(ctx).canAuthenticate(authenticators) == BiometricManager.BIOMETRIC_SUCCESS }.getOrDefault(false)
 
-  /** a cipher ready to use after authentication, or null (the message is already shown) */
   private fun cipher(mode: Int, iv: ByteArray?): Cipher? {
     return try {
       Cipher.getInstance(GCM).apply { if (iv == null) init(mode, key()) else init(mode, key(), GCMParameterSpec(128, iv)) }
@@ -298,7 +271,6 @@ object PwVault {
     }
   }
 
-  /** authenticates, then runs [use] with a cipher the Keystore accepts. Per use on API 30+ (CryptoObject). */
   private fun withCipher(act: FragmentActivity, title: String, mode: Int, iv: ByteArray?, use: (Cipher) -> Unit) {
     if (!available(act)) { Store.show("请先在系统设置中设置锁屏密码"); return }
     if (perUse) {
@@ -311,7 +283,6 @@ object PwVault {
     }
   }
 
-  /** seals and stores [pw] for account [id] (asks for authentication). done(true) once it is stored. */
   fun save(act: FragmentActivity, id: String, pw: String, done: (Boolean) -> Unit) {
     init(act)
     // the key is made before the prompt, so a phone without a screen lock is told so up front
@@ -329,7 +300,6 @@ object PwVault {
     }
   }
 
-  /** opens account [id]'s password after authentication; [got] only runs on success */
   fun open(act: FragmentActivity, id: String, title: String, got: (String) -> Unit) {
     init(act)
     val blob = PwFormat.unpack(blobs?.get(id))
@@ -350,7 +320,6 @@ object PwVault {
     }
   }
 
-  /** copies to the clipboard (sensitive) and clears it 30 s later */
   fun copy(ctx: Context, pw: String) {
     init(ctx)
     val c = clip ?: return
@@ -358,11 +327,9 @@ object PwVault {
     Store.show("已复制密码 · 30 秒后自动清除")
     Store.scope.launch { delay(c.ttlMs + 300); c.expire(System.currentTimeMillis()) }
   }
-  /** back in the foreground: a clear that was due while away happens now */
   fun checkClipboard() { clip?.expire(System.currentTimeMillis()) }
 }
 
-/** 密码 on the account detail: 添加密码 / •••••• with 显示, 复制, 修改, 删除. */
 @Composable
 fun PasswordSection(accountId: String) {
   val ctx = LocalContext.current
@@ -372,12 +339,9 @@ fun PasswordSection(accountId: String) {
   var editing by remember { mutableStateOf(false) }
   var askDelete by remember { mutableStateOf(false) }
   val hap = haptics()
-  // hidden again as soon as the app leaves the front (also before the app-switcher thumbnail)
   LaunchedEffect(AppLock.resumed) { if (!AppLock.resumed) shown = null }
   LaunchedEffect(has) { if (!has) shown = null }
-  // 「存密码」 right after adding this entry: open the field straight away
   LaunchedEffect(accountId) { if (Store.pwAutoEdit == accountId) { Store.pwAutoEdit = null; if (!has) editing = true } }
-  // no screenshots / screen recording / app-switcher picture while it is on screen
   val secure = shown != null
   DisposableEffect(secure, act) {
     val w = act?.window
@@ -423,7 +387,6 @@ private fun PwIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, label:
   Icon(icon, label, Modifier.press(0.9f) { fn() }.padding(9.dp).size(20.dp), tint = if (destructive) pal.red else pal.accent)
 }
 
-/** enter a new password. The dialog is its own window: FLAG_SECURE there too. Text stays in this dialog only. */
 @Composable
 private fun PasswordDialog(replacing: Boolean, onDismiss: () -> Unit, onSave: (String) -> Unit) {
   var text by remember { mutableStateOf("") }
@@ -447,7 +410,6 @@ private fun PasswordDialog(replacing: Boolean, onDismiss: () -> Unit, onSave: (S
     dismissButton = { TextButton(onDismiss) { Text("取消") } })
 }
 
-/** 存密码 for several entries added at once: the new entries in a short list, each with 添加密码; saving one moves on to the next. */
 @Composable
 fun PwBatchSheet(ids: List<String>) {
   val ctx = LocalContext.current
@@ -488,7 +450,6 @@ fun PwBatchSheet(ids: List<String>) {
       PwVault.save(it, cur, pw) { ok ->
         if (!ok) return@save
         Store.show("已保存密码")
-        // walk on to the next entry without a password
         editing = list.firstOrNull { x -> x.id != cur && x.id !in saved && !PwVault.has(x.id) }?.id
       }
     }
