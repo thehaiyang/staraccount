@@ -102,8 +102,9 @@
 |---|---|
 | ![导出备份](./docs/screenshots/export.png) | ![关于](./docs/screenshots/about.png) |
 
-启动图标（白底「星轨」与深色「经典」两套，均由 `icon-src/icon-star-1024.png` / `icon-classic-1024.png` 在构建期生成，
-源图可用 `icon-src/make_icons.py` 从一张白底 logo 图重新生成）：
+启动图标：白底 + 蓝色环标，两套配色（「星轨」原色渐变 / 「经典」单色蓝），都由 `icon-src/icon-star-1024.png`、
+`icon-src/icon-classic-1024.png` 在构建期生成；这两张源图可以用 `icon-src/make_icons.py` 从一张白底 logo 图重新生成
+（抠蓝像素 → 去 JPEG 噪点 → 按外环居中 → 出两套 1024 PNG）。
 
 <img src="./docs/screenshots/launcher.png" width="300" />
 
