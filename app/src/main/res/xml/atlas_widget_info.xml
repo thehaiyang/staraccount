@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 桌面小组件: just the app icon (and 星流账号 below it when tall enough); tap opens the app.
+     Freely resizable both ways, from a small square up to a large tile. -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+  android:minWidth="40dp"
+  android:minHeight="40dp"
+  android:minResizeWidth="40dp"
+  android:minResizeHeight="40dp"
+  android:maxResizeWidth="600dp"
+  android:maxResizeHeight="600dp"
+  android:targetCellWidth="1"
+  android:targetCellHeight="1"
+  android:resizeMode="horizontal|vertical"
+  android:widgetCategory="home_screen"
+  android:updatePeriodMillis="0"
+  android:initialLayout="@layout/widget_atlas"
+  android:previewLayout="@layout/widget_atlas_preview"
+  android:previewImage="@drawable/atlas_rounded_icon"
+  android:description="@string/widget_desc" />

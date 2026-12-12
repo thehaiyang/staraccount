@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<defs><mask id="m"><rect width="1024" height="1024" fill="white"/>
+<ellipse cx="512" cy="512" rx="400" ry="135" transform="rotate(-30 512 512)" fill="none" stroke="black" stroke-width="78"/></mask></defs>
+<rect width="1024" height="1024" fill="#000"/>
+<path mask="url(#m)" fill="#FFF" d="M512 200 L572 452 L824 512 L572 572 L512 824 L452 572 L200 512 L452 452 Z"/>
+<ellipse cx="512" cy="512" rx="400" ry="135" transform="rotate(-30 512 512)" fill="none" stroke="#FFF" stroke-width="26"/>
+</svg>

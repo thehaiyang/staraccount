@@ -1,0 +1,4 @@
+<resources>
+  <!-- launch screen background: the app's light / dark page colour (LightPal.bg / DarkPal.bg) -->
+  <color name="splash_bg">#f2f2f7</color>
+</resources>

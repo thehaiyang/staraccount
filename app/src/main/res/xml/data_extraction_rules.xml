@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12+: android:allowBackup="false" turns off cloud backup, but device-to-device transfer (new phone setup)
+     still copies app data unless these rules say otherwise. 2.9: the sealed password sync book and the saved sync
+     connections (token + 同步密码) stay on this device the same way. 密码（仅本机）: the sealed passwords never leave this
+     device (their Keystore key can't leave it either, so a copy would be useless anyway). -->
+<data-extraction-rules>
+  <cloud-backup>
+    <exclude domain="sharedpref" path="atlas_pw.xml" />
+    <exclude domain="sharedpref" path="atlas_pwsync.xml" />
+    <exclude domain="sharedpref" path="atlas_sync_saved.xml" />
+  </cloud-backup>
+  <device-transfer>
+    <exclude domain="sharedpref" path="atlas_pw.xml" />
+    <exclude domain="sharedpref" path="atlas_pwsync.xml" />
+    <exclude domain="sharedpref" path="atlas_sync_saved.xml" />
+  </device-transfer>
+</data-extraction-rules>

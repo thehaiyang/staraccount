@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+  xmlns:tools="http://schemas.android.com/tools">
+  <uses-permission android:name="android.permission.INTERNET" />
+  <uses-permission android:name="android.permission.VIBRATE" />
+  <!-- 验证码：扫二维码添加（zxing） -->
+  <uses-permission android:name="android.permission.CAMERA" />
+  <uses-feature android:name="android.hardware.camera" android:required="false" />
+  <!-- cleartext is on only for WebDAV on a LAN NAS: Sync.davBase refuses http:// unless the host is an IP, a .local
+       name or a single-label name (same scope as iOS NSAllowsLocalNetworking); everything else in the app is https -->
+  <application
+    android:allowBackup="false"
+    android:dataExtractionRules="@xml/data_extraction_rules"
+    android:usesCleartextTraffic="true"
+    android:icon="@mipmap/ic_launcher"
+    android:roundIcon="@mipmap/ic_launcher_round"
+    android:label="@string/app_name"
+    android:supportsRtl="true"
+    android:theme="@style/Theme.Atlas">
+    <!-- 扫码：固定竖屏，不跟着重力感应转 -->
+    <activity
+      android:name="com.journeyapps.barcodescanner.CaptureActivity"
+      android:screenOrientation="portrait"
+      tools:replace="screenOrientation" />
+    <activity
+      android:name=".MainActivity"
+      android:exported="true"
+      android:theme="@style/Theme.Atlas.Starting"
+      android:windowSoftInputMode="adjustResize"
+      android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode" />
+    <!-- 经典 icon (the old 星图 artwork): MainActivity with the 经典 launch screen (Theme.Atlas.Starting.Classic),
+         launched by .LauncherClassic -->
+    <activity
+      android:name=".ClassicActivity"
+      android:exported="true"
+      android:theme="@style/Theme.Atlas.Starting.Classic"
+      android:windowSoftInputMode="adjustResize"
+      android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode" />
+    <!-- App 图标: the launcher entry is one of these aliases, exactly one enabled (AppIcon.set).
+         2.8 新 Logo: 星轨 is the default (.LauncherDefault). .LauncherStar is the 2.7 星轨 entry, kept with the same
+         星轨 icon so people who had picked 星轨 keep their home-screen icon (and its position) after updating.
+         .LauncherClassic is 「经典」. -->
+    <activity-alias
+      android:name=".LauncherDefault"
+      android:targetActivity=".MainActivity"
+      android:exported="true"
+      android:enabled="true"
+      android:icon="@mipmap/ic_launcher"
+      android:roundIcon="@mipmap/ic_launcher_round">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN" />
+        <category android:name="android.intent.category.LAUNCHER" />
+      </intent-filter>
+    </activity-alias>
+    <activity-alias
+      android:name=".LauncherStar"
+      android:targetActivity=".MainActivity"
+      android:exported="true"
+      android:enabled="false"
+      android:icon="@mipmap/ic_launcher"
+      android:roundIcon="@mipmap/ic_launcher_round">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN" />
+        <category android:name="android.intent.category.LAUNCHER" />
+      </intent-filter>
+    </activity-alias>
+    <activity-alias
+      android:name=".LauncherClassic"
+      android:targetActivity=".ClassicActivity"
+      android:exported="true"
+      android:enabled="false"
+      android:icon="@mipmap/ic_launcher_classic"
+      android:roundIcon="@mipmap/ic_launcher_classic_round">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN" />
+        <category android:name="android.intent.category.LAUNCHER" />
+      </intent-filter>
+    </activity-alias>
+    <!-- 桌面小组件: the app icon on the home screen, freely resizable; tap opens the app -->
+    <receiver
+      android:name=".AtlasWidget"
+      android:exported="false"
+      android:label="@string/widget_label">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+      </intent-filter>
+      <meta-data android:name="android.appwidget.provider" android:resource="@xml/atlas_widget_info" />
+    </receiver>
+    <!-- 分享我的星图: the card image is handed to the share sheet from the cache folder -->
+    <provider
+      android:name="androidx.core.content.FileProvider"
+      android:authorities="${applicationId}.share"
+      android:exported="false"
+      android:grantUriPermissions="true">
+      <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/share_paths" />
+    </provider>
+  </application>
+</manifest>

@@ -1,0 +1,5 @@
+<resources>
+  <string name="app_name">星流账号</string>
+  <string name="widget_label">星流账号</string>
+  <string name="widget_desc">桌面上的星流账号图标，点一下打开</string>
+</resources>

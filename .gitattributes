@@ -1,0 +1,17 @@
+# 统一 LF：tools/testvectors 与单元测试按字节比较，CRLF 会让测试失败
+* text=auto eol=lf
+
+# 二进制资源，不要做换行或文本转换
+*.png binary
+*.jpg binary
+*.webp binary
+*.apk binary
+*.jar binary
+*.kdbx binary
+*.so binary
+*.ttf binary
+*.otf binary
+
+# Gradle wrapper 必须保持原样
+gradlew text eol=lf
+*.bat text eol=crlf

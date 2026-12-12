@@ -1,4 +1,23 @@
-﻿
-# 本地凭据（PAT），绝不入库
-.token
+*.iml
+.gradle
+/local.properties
+/.idea/caches
+/.idea/libraries
+/.idea/modules.xml
+/.idea/workspace.xml
+/.idea/navEditor.xml
+/.idea/assetWizardSettings.xml
+.DS_Store
+/build
+/captures
+.externalNativeBuild
+.cxx
+local.properties
 
+# build output / caches
+build/
+app/build/
+.kotlin/
+.idea/
+captures/
+*.hprof

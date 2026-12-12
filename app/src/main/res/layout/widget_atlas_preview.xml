@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- widget picker preview (Android 12+): the icon at its 1×1 size -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  android:layout_width="match_parent"
+  android:layout_height="match_parent"
+  android:padding="4dp">
+  <ImageView
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:layout_gravity="center"
+    android:scaleType="fitCenter"
+    android:src="@drawable/atlas_rounded_icon"
+    android:contentDescription="@string/app_name" />
+</FrameLayout>
