@@ -1,19 +1,15 @@
-<p align="center"><img src="./docs/screenshots/logo.png" width="112" alt="星流账号"></p>
-<h1 align="center">星流账号</h1>
-<p align="center">这个邮箱注册过什么？那个手机号还绑着哪些 App？验证码又躺在哪个 App 里？</p>
-<p align="center">一个应用里看完，顺手就能取码。安卓原生，数据只放在你自己的设备上。</p>
-<p align="center">
-  <a href="https://github.com/thehaiyang/staraccount/releases/latest">下载 APK</a> ·
-  <a href="#它长什么样">看截图</a> ·
-  <a href="#从别的验证器搬过来">从别的 App 搬过来</a> ·
-  <a href="#许可">开源许可</a>
-</p>
+# 星流账号
 
-<p align="center">
-  <img src="./docs/screenshots/wallet.png" width="30%">
-  <img src="./docs/screenshots/otp-list.png" width="30%">
-  <img src="./docs/screenshots/export.png" width="30%">
-</p>
+![星流账号](./docs/screenshots/logo.png)
+
+> 这个邮箱注册过什么？那个手机号还绑着哪些 App？验证码又躺在哪个 App 里？
+> 一个应用里看完，顺手就能取码。安卓原生，数据只放在你自己的设备上。
+
+[下载 APK](https://github.com/thehaiyang/staraccount/releases/latest) · [看截图](#它长什么样) · [从别的 App 搬过来](#从别的验证器搬过来) · [开源许可](#许可)
+
+| 卡包 | 验证码 | 导出备份 |
+|---|---|---|
+| ![卡包](./docs/screenshots/wallet.png) | ![验证码](./docs/screenshots/otp-list.png) | ![导出备份](./docs/screenshots/export.png) |
 
 > **它是怎么来的**：星流账号是在开源项目 [账号星图 Atlas](https://github.com/Ckxkx/account-atlas) 的安卓端基础上继续做的，
 > 补上了完整的动态口令（验证码）功能；验证码的内核和各家的导入格式来自另一个开源项目 [Stratum](https://github.com/stratumauth/app)。
@@ -34,9 +30,9 @@
 
 ## 它长什么样
 
-| 卡包 | 验证码 | 关于 |
-|---|---|---|
-| ![卡包](./docs/screenshots/wallet.png) | ![验证码](./docs/screenshots/otp-list.png) | ![关于](./docs/screenshots/about.png) |
+| 关于（开源信息都在这里） | 启动图标 |
+|---|---|
+| ![关于](./docs/screenshots/about.png) | ![启动图标](./docs/screenshots/launcher.png) |
 
 导出备份的时候可以自己决定要不要把验证码和密码一起带走（带密码那几个要逐个验证一次）：
 
