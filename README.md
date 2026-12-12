@@ -1,5 +1,7 @@
 # 星流账号 · StarAccount
 
+<img src="./docs/screenshots/logo.png" width="104" align="right" />
+
 > 一个把「我的账号散在哪儿」和「我的两步验证码」收进同一处的 **本地优先** Android 应用。
 > 基于上游 [账号星图 Atlas](https://github.com/Ckxkx/account-atlas) 二次开发，验证码内核移植自 [Stratum](https://github.com/stratumauth/app)。
 
@@ -99,6 +101,11 @@
 | 导出备份 | 关于（开源合规） |
 |---|---|
 | ![导出备份](./docs/screenshots/export.png) | ![关于](./docs/screenshots/about.png) |
+
+启动图标（白底「星轨」与深色「经典」两套，均由 `icon-src/icon-star-1024.png` / `icon-classic-1024.png` 在构建期生成，
+源图可用 `icon-src/make_icons.py` 从一张白底 logo 图重新生成）：
+
+<img src="./docs/screenshots/launcher.png" width="300" />
 
 ## 功能详解
 
