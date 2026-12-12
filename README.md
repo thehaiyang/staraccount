@@ -113,7 +113,7 @@ cd Android
 ## 参与
 
 用着顺手就给个 Star；发现 bug 或者想要新功能，欢迎[提 Issue](https://github.com/thehaiyang/staraccount/issues)，代码改进直接提 Pull Request。
-新增一种导入格式的步骤写在 `交接文档.md` 里，照着做就行。
+新增一种验证器导入格式只需三处改动：`Android/app/src/main/java/com/hy/star/OtpConvert.kt` 里加枚举、加识别分支、加解析函数，再把官方样本放进 `Android/app/src/test/resources/import/` 补一条用例（错误密码必须断言失败）。
 
 ## 许可
 
